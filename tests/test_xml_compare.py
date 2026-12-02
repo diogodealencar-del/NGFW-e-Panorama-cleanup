@@ -197,3 +197,90 @@ def test_cli_rejects_same_file(project):
     code = main(["--config", str(project.input_dir.parent / "config" / "settings.json"),
                  "compare", "--input", str(a), "--modified", str(a)])
     assert code == 1
+
+
+# ------------------------------------------------- detalhe por nó (xml_diff, vindo do PR #2)
+
+def test_change_inside_existing_section_is_located_by_node():
+    """Caso que antes só aparecia como 'DIFERENTE': serial trocado dentro de mgt-config."""
+    orig, mod = make(dg_objects=BASE_DG), make(dg_objects=BASE_DG)
+    mod.getroot().find("mgt-config/devices/entry").set("name", "000000000002")
+    c = compare_trees(orig, mod)
+    assert [s["status"] for s in c.sections if s["section"] == "/config/mgt-config"] == ["DIFERENTE"]
+    got = {(n["kind"], n["xpath"]) for n in c.section_changes}
+    assert got == {
+        ("Removido", "/config/mgt-config/devices/entry[@name='000000000001']"),
+        ("Adicionado", "/config/mgt-config/devices/entry[@name='000000000002']"),
+    }
+    assert all(n["section"] == "/config/mgt-config" for n in c.section_changes)
+    assert c.summary["section_node_changes"] == 2 and c.verdict == VERDICT_DIFF
+
+
+def test_node_detail_text_and_member_list():
+    c = compare_trees(make(dg_objects=BASE_DG, extra="<panorama><x>1</x><m><member>a</member></m></panorama>"),
+                      make(dg_objects=BASE_DG, extra="<panorama><x>2</x><m><member>b</member></m></panorama>"))
+    rows = {(n["kind"], n["xpath"]): (n["before"], n["after"]) for n in c.section_changes}
+    assert rows[("Texto", "/config/panorama/x")] == ("1", "2")
+    assert rows[("Lista de membros", "/config/panorama/m")] == ('["a"]', '["b"]')
+
+
+def test_objects_and_rulebases_stay_out_of_node_detail():
+    """Mudanças em objetos e regras são cobertas pelas tabelas próprias, não pelo detalhe por nó."""
+    mod = make(dg_objects=addr("SRV", "192.0.2.9") + SVC)
+    c = compare_trees(make(dg_objects=BASE_DG), mod)
+    assert c.section_changes == []
+
+
+def test_exported_readonly_is_not_detailed_by_node():
+    ro2 = RO.replace("<id>11</id>", "<id>99</id>")
+    c = compare_trees(make(dg_objects=BASE_DG), make(dg_objects=BASE_DG, readonly=ro2), exported=True)
+    assert not any("readonly" in n["xpath"] for n in c.section_changes)
+
+
+def test_identical_files_have_no_node_detail():
+    assert compare_trees(make(dg_objects=BASE_DG), make(dg_objects=BASE_DG)).section_changes == []
+
+
+def test_node_changes_unit_order_attribute_and_whitespace():
+    from panorama_cleanup.xml_diff import node_changes
+    a = etree.fromstring('<r k="1"><a name="x"/><b/>\n  </r>')
+    b = etree.fromstring('<r k="2"><b/><a name="x"/></r>')
+    kinds = {k for k, *_ in node_changes(a, b, "/r")}
+    assert kinds == {"Atributo", "Ordem relativa"}  # indentação não conta
+    same = etree.fromstring("<r><a>1</a></r>")
+    assert list(node_changes(same, etree.fromstring("<r>\n <a>1</a>\n</r>"), "/r")) == []
+
+
+def test_node_changes_names_with_quotes_build_valid_xpath():
+    from panorama_cleanup.xml_diff import element_path
+    root = etree.fromstring("""<config><e name="it's"><x/></e></config>""")
+    path = element_path(root.find("e/x"))
+    assert path == '/config/e[@name="it\'s"]/x'
+    assert root.getroottree().xpath(path)
+
+
+def test_long_node_detail_is_cut_in_html_and_xlsx_but_full_in_csv(project):
+    big = "<panorama><blob>" + "A" * 40000 + "</blob></panorama>"
+    orig, mod = make(dg_objects=BASE_DG), make(dg_objects=BASE_DG, extra=big)
+    orig.getroot().append(etree.fromstring("<panorama/>"))
+    code, _, _ = _run(project, orig, mod)
+    assert code == 0
+    run = next(project.reports_dir.glob("*-compare-*"))
+    rows = list(csv.DictReader(StringIO((run / "compare-section-node-changes.csv").read_text(encoding="utf-8"))))
+    full = next(r for r in rows if r["kind"] == "Adicionado")
+    assert full["after"].count("A") == 40000
+    page = (run / "compare-report.html").read_text(encoding="utf-8")
+    assert "Detalhe por nó das seções diferentes" in page and "texto completo no CSV" in page
+    assert "A" * 40000 not in page
+    from openpyxl import load_workbook
+    ws = load_workbook(run / "compare-report.xlsx")["section-node-changes"]
+    assert max(len(str(c.value or "")) for row in ws.iter_rows() for c in row) <= 32767
+
+
+def test_duplicated_uuid_falls_back_to_name_pairing():
+    u = "11111111-1111-1111-1111-111111111111"
+    rules = [("R1", u, "SRV", "svc-web"), ("R2", u, "SRV", "svc-web")]
+    c = compare_trees(make(dg_objects=BASE_DG, rules=rules),
+                      make(dg_objects=BASE_DG, rules=list(reversed(rules))))
+    assert {r["matched_by"] for r in c.rules} == {"nome"}
+    assert {(r["rule"], r["rule_modified"]) for r in c.rules} == {("R1", "R1"), ("R2", "R2")}

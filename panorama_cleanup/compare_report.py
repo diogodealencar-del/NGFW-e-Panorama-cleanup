@@ -19,6 +19,8 @@ e = html.escape
 COLUMNS = {
     "files": ("role", "path", "size_bytes", "sha256", "well_formed"),
     "sections": ("section", "status", "detail"),
+    "section-node-changes": ("section", "kind", "xpath", "before", "after", "line_original",
+                             "line_modified"),
     "policy-types": ("policy", "original", "modified", "xml_changed"),
     "rulebases": ("scope", "rulebase", "original", "modified", "xml_changed"),
     "rule-order": ("scope", "rulebase", "original", "modified", "relative_order_preserved"),
@@ -57,7 +59,8 @@ COLUMNS = {
 
 def _sets(cmp: Comparison, meta: dict) -> dict:
     rows = {
-        "files": meta["files"], "sections": cmp.sections, "policy-types": cmp.policy_types,
+        "files": meta["files"], "sections": cmp.sections,
+        "section-node-changes": cmp.section_changes, "policy-types": cmp.policy_types,
         "rulebases": cmp.rulebases, "rule-order": cmp.rule_order, "rules": cmp.rules,
         "rule-field-changes": cmp.rule_changes, "objects-by-type": cmp.object_types,
         "objects-by-scope": cmp.object_scopes, "object-changes": cmp.object_changes,
@@ -81,7 +84,7 @@ def write_compare_reports(cmp: Comparison, ctx, settings, meta: dict) -> list:
     wb = Workbook()
     wb.remove(wb.active)
     for name, (cols, rows) in sets.items():
-        _fill_sheet(wb.create_sheet(name[:31]), cols, rows)
+        _fill_sheet(wb.create_sheet(name[:31]), cols, [_cell_safe(r, cols) for r in rows])
     xlsx = target("compare-report.xlsx")
     wb.save(xlsx)
     paths.append(xlsx)
@@ -89,6 +92,33 @@ def write_compare_reports(cmp: Comparison, ctx, settings, meta: dict) -> list:
     html_path.write_text(render_html(cmp, ctx, meta), encoding="utf-8")
     paths.append(html_path)
     return paths
+
+
+# Limite de caracteres por célula do Excel; acima disso o arquivo abre com "reparo".
+XLSX_CELL_LIMIT = 32767
+_CUT_NOTE = " … [cortado no XLSX; texto completo no CSV]"
+HTML_CELL_LIMIT = 2000
+
+
+def _cell_safe(row: dict, cols) -> dict:
+    out = dict(row)
+    for c in cols:
+        v = out.get(c)
+        if isinstance(v, str) and len(v) > XLSX_CELL_LIMIT:
+            out[c] = v[:XLSX_CELL_LIMIT - len(_CUT_NOTE)] + _CUT_NOTE
+    return out
+
+
+def _short(rows, keys, limit: int = HTML_CELL_LIMIT) -> list:
+    out = []
+    for r in rows:
+        r = dict(r)
+        for k in keys:
+            v = r.get(k)
+            if isinstance(v, str) and len(v) > limit:
+                r[k] = v[:limit] + f" … [+{_n(len(v) - limit)} caracteres; texto completo no CSV]"
+        out.append(r)
+    return out
 
 
 _CSS = """
@@ -224,6 +254,11 @@ def render_html(cmp: Comparison, ctx, meta: dict) -> str:
            f"apresentam {_n(s['sections_different'])} diferença(s); veja a tabela abaixo.") + "</p>",
         _details("Comparação por seção", [("Seção", "section"), ("Status", "status"), ("Detalhe", "detail")],
                  cmp.sections),
+        _details("Detalhe por nó das seções diferentes",
+                 [("Seção", "section"), ("Tipo", "kind"), ("Caminho XML", "xpath"), ("Antes", "before"),
+                  ("Depois", "after"), ("Linha original", "line_original"),
+                  ("Linha modificado", "line_modified")],
+                 _short(cmp.section_changes, ("before", "after"))) if cmp.section_changes else "",
 
         "<h2>Regras</h2>",
         f"<p>{_n(s['rules_structural'])} regra(s) adicionada(s), removida(s), renomeada(s), reordenada(s) "
