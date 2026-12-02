@@ -23,6 +23,7 @@ from panorama_cleanup.effective_model import (
 )
 from panorama_cleanup.inventory import KNOWN_TYPES
 from panorama_cleanup.policy_comparator import canonical, rulebases
+from panorama_cleanup.xml_diff import element_path, node_changes
 from panorama_cleanup.xml_reader import SHARED, panorama_entry
 
 LOW, MEDIUM, HIGH, INFO = "BAIXO", "MÉDIO", "ALTO", "INFORMATIVO"
@@ -48,6 +49,7 @@ VERDICT_CLEAN = "SEM DIFERENÇAS EFETIVAS NAS REGRAS MODELADAS (INCONCLUSIVO PAR
 @dataclass
 class Comparison:
     sections: list = field(default_factory=list)
+    section_changes: list = field(default_factory=list)
     rulebases: list = field(default_factory=list)
     rule_order: list = field(default_factory=list)
     rules: list = field(default_factory=list)
@@ -154,15 +156,28 @@ def _sections(original, modified, cmp, ignore=()) -> None:
         elif canonical(a[path]) == canonical(b[path]):
             status, detail = "idêntica", ""
         else:
-            status, detail = "DIFERENTE", "conteúdo difere fora de objetos inventariados e rulebases"
+            changes = [dict(zip(_NODE_KEYS, (path, *("" if v is None else v for v in c))))
+                       for c in node_changes(a[path], b[path], element_path(a[path]))]
+            cmp.section_changes += changes
+            status = "DIFERENTE"
+            detail = (f"conteúdo difere fora de objetos inventariados e rulebases; "
+                      f"{len(changes)} diferença(s) de nó (ver detalhe por nó)")
         cmp.sections.append({"section": path, "status": status, "detail": detail})
+
+
+_NODE_KEYS = ("section", "kind", "xpath", "before", "after", "line_original", "line_modified")
 
 
 # ----------------------------------------------------------------------------- regras
 
 def _match(rb, ra) -> list:
     """Pareia regras de uma rulebase: primeiro por UUID, depois por nome. [(i, j, como)]."""
-    by_uuid = {el.get("uuid"): j for j, (_, el) in enumerate(ra) if el.get("uuid")}
+    # UUID só pareia quando é único nos dois lados; repetido (XML exportado ou editado à mão)
+    # tornaria o par ambíguo, então a regra cai no pareamento por nome.
+    count_b = Counter(el.get("uuid") for _, el in rb if el.get("uuid"))
+    count_a = Counter(el.get("uuid") for _, el in ra if el.get("uuid"))
+    by_uuid = {el.get("uuid"): j for j, (_, el) in enumerate(ra)
+               if el.get("uuid") and count_a[el.get("uuid")] == 1 and count_b[el.get("uuid")] == 1}
     by_name = {}
     for j, (_, el) in enumerate(ra):
         by_name.setdefault(el.get("name"), j)
@@ -619,6 +634,7 @@ def _summary(cmp) -> None:
     s["group_context_diffs_reached_by_rules"] = sum(
         1 for g in cmp.group_diffs if g["reached_by_rules_modified"] == "sim")
     s["sections_different"] = sum(1 for x in cmp.sections if x["status"] not in ("idêntica", "ignorada"))
+    s["section_node_changes"] = len(cmp.section_changes)
     s["new_unresolved_references"] = len(cmp.new_unresolved)
 
     a = cmp.attention
