@@ -220,13 +220,14 @@ Saída em `cli/<run plan-commands>/`:
 
 | Arquivo | Uso |
 |---|---|
-| `00-LEIA-ME.md` | Ordem de execução, fontes e status de validação |
+| `00-LEIA-ME.md` | Caminho de implantação, ordem de execução, fontes e status de validação |
+| `70-importacao-xml-final.md` | **Caminho principal em produção:** importação do XML final (`load config partial` só dos contêineres alterados), conferência do `.sha256` e validação do candidate |
 | `01-precheck.md`, `02-backup.cli` | Pré-verificação e backup |
-| `10-…`, `20-…`, `30-…`, `40-….tsv` | Operações da **XML API** por fase (forma recomendada) |
+| `10-…`, `20-…`, `30-…`, `40-….tsv` | Operações da **XML API** por fase (alternativa; por exemplo, no laboratório) |
 | `….cli` | Mesmas operações em CLI. Usar só se `cli-syntax-check.csv` confirmar a versão ou após validação em laboratório |
 | `run-xmlapi.sh` | Executor da XML API: um `.tsv` por vez, para no primeiro erro, sem commit |
 | `80-testes-de-politica.cli` | Testes antes e depois para os firewalls |
-| `50-validacao.md`, `60-commit-e-push.md`, `70-alternativa-load-config-partial.md` | Validação, commit e alternativa |
+| `50-validacao.md`, `60-commit-e-push.md` | Validação e commit/push (feitos pelo operador) |
 | `commands-index.csv` | Sintaxe, contexto, finalidade, resultado esperado, validação e risco de cada comando |
 
 **Revisar antes de aprovar:**
@@ -286,7 +287,8 @@ python -m panorama_cleanup validate --exported --input "$B" --modified <candidat
 3. **Produção:**
    - pré-verificação: o plano recalculado sobre um export atual tem de ser idêntico ao aprovado;
    - linha de base dos testes de política e backup;
-   - fases 1 a 4 e validação;
+   - pré-verificação estrita da importação (`compare --import-precheck`: os contêineres a substituir têm de estar idênticos entre o backup e um export atual);
+   - importação do XML final conforme `70-importacao-xml-final.md` (ainda não homologada em equipamento) (conferir o `.sha256`, `load config partial` sem commit), Validate Changes e `validate --exported` **APROVADO** sobre o candidate exportado; se reprovar, Revert Changes;
    - commit só no Panorama;
    - push por DG, do menor para o maior impacto, com testes de política após cada push.
 4. **Pós:** `validate --exported` sobre a running config exportada.
@@ -301,6 +303,12 @@ CONFIRM_EXECUTE=yes PANORAMA_HOST=<host> PANORAMA_API_KEY=<chave> \
 ```
 
 Repita para `20-…`, `30-…` e `40-…`, nessa ordem. **Nenhum arquivo faz commit ou push.**
+
+O script só envia se o diretório tiver o arquivo `APROVADO` (gravado pela Etapa 7 quando todas as
+verificações passam, com o sha256 de cada `.tsv`) e não tiver `REPROVADO.txt`. Por isso, copie o
+diretório inteiro para a máquina que executa. Saída 3 com `RECUSADO` é a trava funcionando: não
+edite o `.tsv` nem crie o `APROVADO` à mão; gere os comandos de novo. A chave da API vai num arquivo
+temporário com permissão 600 (`-H @arquivo`), fora dos argumentos do `curl`; requer curl 7.55 ou mais novo.
 
 ### Etapa 10 — Documentação final
 
@@ -325,7 +333,7 @@ Estas decisões foram tomadas na primeira análise e valem como padrão. Mudar q
 | Transparência | Valor efetivo idêntico por firewall | Simulação no plano, validação nas Etapas 5, 6 e 8 |
 | Objetos que sobrepõem Shared usados por definições de Shared | Ficam no DG | Decisão KEEP_LOCAL com motivo |
 | Descrições em consolidação | Vale a descrição do objeto mantido em Shared; a local é listada | Coluna `notes` em `deleted-objects.csv` — aceitar ou recusar no plano |
-| Interface de implantação | XML API | `run-xmlapi.sh`; CLI só com validação da versão |
+| Interface de implantação | Produção: importação do XML final, condicionada a ensaio aprovado no laboratório; até lá, nenhuma implantação em produção. XML API: único caminho homologado (laboratório) | `70-importacao-xml-final.md`; `run-xmlapi.sh`; CLI só com validação da versão |
 | Commit e push | Nunca automáticos | Apenas documentados em `60-commit-e-push.md` |
 
 ---
@@ -390,11 +398,11 @@ Ao terminar um backup, arquive os diretórios usados num local controlado e remo
 
 - **Versões testadas:** só PAN-OS 11.1 com Device Groups filhos diretos de Shared. Hierarquias aninhadas são tratadas e testadas com dados sintéticos, mas um backup real com hierarquia aninhada deve ser revisado com atenção redobrada.
 - **Firewalls multi-vsys:** a ferramenta modela herança e valor efetivo por Device Group. Em multi-vsys, cada vsys pertence a um DG, então o modelo vale por vsys, mas esse cenário não foi validado em equipamento real. O inventário avisa quando um serial aparece em mais de um DG, com o vsys de cada associação; nesse caso, faça os testes de política por vsys na homologação. Mesmo vsys em dois DGs é apontado como inconsistente.
-- **CLI do Panorama:** depende do guia trazer a hierarquia de Panorama da versão. No 11.1, o guia só traz a de firewall, por isso a implantação é pela XML API.
+- **CLI do Panorama:** depende do guia trazer a hierarquia de Panorama da versão. No 11.1, o guia só traz a de firewall, por isso os `.cli` de objetos não são usados (a implantação é pela importação ou pela XML API).
 - **Objetos de templates:** não são inventariados; templates entram só como fonte de referências.
 - **Uso fora do Panorama:** configuração local dos firewalls, scripts e integrações não são visíveis no backup. As exclusões precisam ser conferidas.
 - **Grupos de Shared com membro sobreposto no DG:** a regra de resolução vem da documentação oficial. É confirmada na implantação pelos testes de política antes e depois.
-- **Seção `readonly`:** o XML gerado não ajusta os IDs internos, que o Panorama mantém. Por isso a implantação é feita por API, não por importação do XML.
+- **Seção `readonly`:** o XML gerado não ajusta os IDs internos, que o Panorama mantém (D23). Nunca carregue o XML final inteiro. A importação por `load config partial` dos contêineres alterados não toca no `readonly`; se o Panorama atribui IDs aos grupos novos e limpa os órfãos sozinho é um dos pontos do ensaio obrigatório no laboratório, antes de qualquer uso em produção.
 
 ---
 
@@ -408,7 +416,7 @@ Ao terminar um backup, arquive os diretórios usados num local controlado e remo
 - [ ] Etapa 4 aprovada (0 diferenças, nomes, descrições, mantidos, exclusões)
 - [ ] Etapa 5: integridade toda OK
 - [ ] Etapa 6: integridade toda OK, tags mantidas
-- [ ] Etapa 7: verificações OK; interface definida (XML API)
+- [ ] Etapa 7: verificações OK (`APROVADO`); interface definida (importação após ensaio aprovado no laboratório, ou XML API)
 - [ ] Etapa 8: **APROVADO**
 - [ ] Etapa 9: laboratório, ensaio de rollback, critérios de autorização atendidos
 - [ ] Etapa 10: arquivamento e registro das decisões

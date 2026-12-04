@@ -16,7 +16,7 @@ Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa po
 Confira com `panorama-cleanup --version`. Se o comando não existir, peça ao usuário para instalar:
 
 ```sh
-git clone https://github.com/diogodealencar-del/panorama-cleanup.git ~/panorama-cleanup
+git clone https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup.git ~/panorama-cleanup
 pipx install -e ~/panorama-cleanup     # sempre editável: lê config/ e docs/referencias/ do clone
 ```
 
@@ -24,7 +24,7 @@ O guia oficial da versão precisa estar em `<clone>/docs/referencias/pan-os-X.Y/
 
 ## Novo Panorama / novo backup
 
-1. **Confidencialidade.** O backup contém a configuração completa e hashes de senha. Pergunte se o contrato permite processá-lo nesta máquina. Nunca envie o arquivo a serviços externos nem o coloque em git.
+1. **Confidencialidade.** O backup contém a configuração completa e hashes de senha. Pergunte se o contrato permite usá-lo com um agente: a ferramenta roda nesta máquina e o arquivo não é enviado inteiro, mas o que você lê (trechos de relatórios, logs e saídas, com nomes de objetos, IPs e Device Groups) vai para o provedor do modelo. Se não permitir, não prossiga e indique a ferramenta direto no terminal, sem agente. Nunca envie o arquivo a serviços externos nem o coloque em git.
 2. **Pasta de trabalho por cliente/Panorama**, fora do clone da ferramenta. Nunca rode sem `--workdir`: as saídas cairiam na pasta do clone e misturariam clientes.
 
 ```sh

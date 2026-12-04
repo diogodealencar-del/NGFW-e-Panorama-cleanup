@@ -53,7 +53,7 @@ def test_apply_writes_new_xml_and_keeps_original(setup):
     xml = m["output_xml"]["path"]
     assert xml.startswith(str(project.xml_output_dir)) and sha256_file(xml) == m["output_xml"]["sha256"]
     tree = parse_backup(xml)
-    assert tree.xpath("/config/shared/address/entry[@name='SHADOW-192.0.2.99']")
+    assert tree.xpath("/config/shared/address/entry[@name='SHADOW_DG-RJ']")
 
 
 def test_apply_refuses_tampered_plan(setup):
@@ -103,6 +103,12 @@ def test_cleanup_generates_final_xml(setup):
     assert sha256_file(converted["path"]) == converted["sha256"]
     final = parse_backup(m["output_xml"]["path"])
     assert not final.xpath("/config/shared/address/entry[@name='ORPHAN']")
+    # Arquivo de conferência para a importação (formato sha256sum -c, na pasta do XML).
+    from pathlib import Path
+    xml = Path(m["output_xml"]["path"])
+    sha_file = Path(m["output_xml"]["sha256_file"])
+    assert sha_file == xml.with_name(xml.name + ".sha256")
+    assert sha_file.read_bytes() == f"{sha256_file(xml)}  {xml.name}\n".encode()
 
 
 def test_cleanup_requires_from_run(setup):

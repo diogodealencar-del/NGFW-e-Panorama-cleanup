@@ -30,6 +30,15 @@ comportamento exato da 11.1.y.
 | 3 | `30-fase3-excluir-copias-locais.tsv` | N | todas aceitas |
 | 4 | `40-fase4-excluir-nao-utilizados.tsv` | N | todas aceitas |
 
+- As quantidades do ambiente foram substituídas por `N`. As contagens medem coisas diferentes: N são as operações do plano (`plan.json`) e N são
+  as chamadas da XML API geradas na Etapa 7. A correspondência por fase foi conferida em 30/11/2026
+  só em outro backup (também N operações no plano), não no run desta homologação: fase 0 =
+  N CREATE_LOCAL_COPY; fase 1 = N CREATE_SHARED + N SET_DESCRIPTION (N); fase 2 = N
+  chamadas para N atualizações de referência (agrupadas por campo, `action=edit` na lista de
+  membros); fase 3 = N DELETE_LOCAL_COPY; fase 4 = só as exclusões confirmadas na Etapa 6 com
+  os tipos de `--keep-type` mantidos (N nos runs de outro backup, de N DELETE_UNUSED). Os
+  números por fase desta homologação (N e N nas fases 1 e 3) vêm de outro backup e não
+  foram recontados: a confirmar.
 - Tempo: vários minutos para N operações (0,4 a 0,5 s por operação; uma conexão HTTPS por
   operação).
 - **Validate Changes** do Panorama: "Configuration is valid".
@@ -90,7 +99,17 @@ comportamento exato da 11.1.y.
 ## 5. O que este teste não cobriu
 
 - Push para firewalls e testes de política antes e depois (`80-testes-de-politica.cli`).
+- Implantação pela importação do XML final (`load config partial` dos contêineres alterados a partir
+  do XML final, no mesmo Panorama): caminho principal desde 30/11/2026, ainda não ensaiado. Pontos a
+  observar no ensaio: UUIDs mantidos (`validate --exported`), IDs do `readonly` atribuídos aos grupos
+  novos e órfãos removidos (o `validate --exported` ignora o `readonly`; conferir no Validate Changes
+  e numa exportação após o commit no laboratório), forma do `from-xpath` com `[@name='…']` pela CLI e
+  a opção Retain Rule UUIDs da carga pela interface web.
 - Ensaio de rollback depois do commit (R2 e R3 do modelo da Etapa 9).
 - Arquivos `.cli` (CLI do Panorama 11.1 continua não validada; usar a XML API).
 - Comportamento exato do PAN-OS 11.1.y.
 - Ganho de desempenho com conexão HTTPS reutilizada ou `action=multi-config` (não implementados).
+- O `run-xmlapi.sh` mudou depois desta homologação (30/11/2026): passou a exigir o `APROVADO` da
+  geração e a ler a chave de um arquivo temporário (`-H @arquivo`). As mudanças foram testadas só
+  com `curl` falso nos testes automatizados; a primeira execução real deve ser conferida no
+  laboratório (ou na primeira fase, no candidate).

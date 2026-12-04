@@ -43,11 +43,22 @@ Device Groups e firewalls (ordenar do menor para o maior impacto; é a ordem do 
 
 ## 2. Interface de implantação
 
-**Usar a Panorama XML API** (`run-xmlapi.sh` com os arquivos `.tsv`):
+**Produção: importação do XML final** (`70-importacao-xml-final.md`), sem acesso à API no Panorama
+de produção. **Condicionada a ensaio aprovado no laboratório:** até lá, nenhuma implantação em produção. O ensaio confirma UUIDs das regras, IDs do `readonly` (grupos novos e órfãos, D23) e a forma do `from-xpath`. O arquivo implantado é o XML final da Etapa 6, conferido pelo `.sha256` gravado ao lado
+dele, e só os contêineres alterados são carregados (`load config partial`). Riscos: a carga substitui
+os contêineres inteiros (alterações posteriores ao backup são perdidas; por isso o B0.2) e, no
+laboratório, a carga parcial gerou UUIDs novos para as regras; o B3.3 (`validate --exported`) confere
+os UUIDs antes do commit.
+
+**Laboratório (ou alternativa): Panorama XML API** (`run-xmlapi.sh` com os arquivos `.tsv`):
 
 - As ações `set`, `edit` e `delete` (`type=config`) estão documentadas na API.
 - Os XPaths e elementos saem literalmente do backup PAN-OS 11.1.
 - A sequência foi provada por simulação: reproduz exatamente o XML final validado.
+- O `run-xmlapi.sh` só envia um `.tsv` se o diretório dele tiver o `APROVADO` da geração, com o sha256 do
+  `.tsv`, e não tiver `REPROVADO.txt`. Copie o diretório `cli/<run>` inteiro, nunca só os `.tsv` e o script.
+  Saída 3 com `RECUSADO` significa geração reprovada, `APROVADO` ausente ou `.tsv` alterado: não contorne;
+  gere os comandos de novo. Requer curl 7.55 ou mais novo (a chave vai por `-H @arquivo`).
 
 **A CLI do Panorama não está validada para 11.1.** O guia fornecido (PAN-OS CLI Quick Start 11.1 & later) só traz a hierarquia de Panorama (`device-group`) para 12.1 e 12.2. Os arquivos `.cli` só podem ser usados depois do passo A6 (seção 4).
 
@@ -93,6 +104,7 @@ A homologação só é aprovada com A3, A4, A5, A7 e A9 concluídos sem divergê
 |---|---|---|---|
 | B0.1 | Sem alterações pendentes | Commit > **Preview Changes** | Nada pendente |
 | B0.2 | Estado igual ao do plano | `01-precheck.md` (exportar, rodar `inventory`/`analyze`/`plan` e comparar `operations` com o plano aprovado) | Idêntico. Se diferente: **parar** e regenerar o plano |
+| B0.2i | Contêineres a substituir sem alteração desde o backup (importação) | `01-precheck.md` passo 5: `compare --input <backup> --modified <exportado> --exported --import-precheck <run plan-commands>` | `PRÉ-VERIFICAÇÃO DA IMPORTAÇÃO: IDÊNTICO`. `DIFERENTE`: **parar** (a carga apagaria a alteração) e regenerar a partir do exportado |
 | B0.3 | Linha de base dos testes | Em cada firewall: `set cli scripting-mode on` e os comandos do bloco do seu DG em `80-testes-de-politica.cli`. Salvar a saída como `baseline-<serial>.txt` | Uma saída por comando, guardada |
 | B0.4 | Sincronismo | Panorama > Managed Devices: todos os firewalls conectados e "In Sync" | Sem pendências de push anteriores |
 
@@ -104,7 +116,15 @@ A homologação só é aprovada com A3, A4, A5, A7 e A9 concluídos sem divergê
 | B1.2 | Exportar | **Export named Panorama configuration snapshot** (running), ou `scp export configuration from pre-limpeza-shared.xml to <usuario>@<host>:<caminho>` | Arquivo no servidor; registrar o sha256 |
 | B1.3 | Bundle Panorama + firewalls | Panorama > Setup > Operations > **Export Panorama and devices config bundle** | Bundle salvo (rollback de firewall por configuração) |
 
-### B2. Alterações no candidate config (sem commit)
+### B2. Alterações no candidate config (sem commit): importação do XML final
+
+| # | Ação | Comando / caminho | Resultado esperado |
+|---|---|---|---|
+| B2.i1 | Integridade do arquivo | Na pasta do XML final: `shasum -a 256 -c <final>.xml.sha256` (macOS), `sha256sum -c …` (Linux) ou `Get-FileHash` (Windows); ver `70-importacao-xml-final.md` | `OK`; o sha256 é o do run da Etapa 6 aprovado na Etapa 8 |
+| B2.i2 | Importar | Panorama > Setup > Operations > **Import named Panorama configuration snapshot** (ou `scp import configuration`) | Arquivo disponível no Panorama |
+| B2.i3 | Carregar só os contêineres alterados | Modo configure, na ordem de `70-importacao-xml-final.md` (Shared primeiro): `load config partial mode replace from-xpath <from> to-xpath <to> from <final>.xml`. **Nunca** Load named snapshot com o arquivo inteiro | Todos os contêineres carregados; avisos "Discarding" intermediários são esperados até o fim da lista |
+
+Depois do B2.i3, siga para o B3. Alternativa (laboratório ou, se autorizado, produção) pela XML API:
 
 | # | Ação | Comando | Resultado esperado |
 |---|---|---|---|
@@ -122,9 +142,9 @@ Se a fase 4 ficar para outra janela, a validação B3.3 deve usar o run da Etapa
 
 | # | Ação | Comando / caminho | Resultado esperado |
 |---|---|---|---|
-| B3.1 | Prévia | Commit > **Preview Changes** e **Change Summary** | Só objetos e as <n> regras com troca de membro; nenhuma regra criada, removida ou movida |
+| B3.1 | Prévia | Commit > **Preview Changes** e **Change Summary** | Só objetos e as <n> regras com troca de membro; nenhuma regra criada, removida ou movida. **Qualquer outra diferença em regra (ação, zona, perfil) é No-go** |
 | B3.2 | Validação do Panorama | **Validate Changes** (API: `type=op&cmd=<validate><full></full></validate>`) e **Validate Device Group Push** (<todos os DGs afetados>; API: `commit-all` com `<validate-only>yes</validate-only>`, ver `50-validacao.md`) | "Configuration is valid"; push validado sem erro em cada firewall |
-| B3.3 | Validação da ferramenta | Exportar o candidate (Save + Export named snapshot) e rodar `validate --exported` como em A5 | **APROVADO** |
+| B3.3 | Validação da ferramenta | Exportar o candidate (Save + Export named snapshot) e rodar `validate --exported` como em A5 | **APROVADO**, inclusive "UUIDs idênticos". Reprovado (por exemplo, UUIDs regenerados pela carga): No-go e R1 |
 | B3.4 | **Go / No-go** | Revisor e aprovador conferem B3.1 a B3.3 | Go registrado. No-go: R1 |
 
 ### B4. Commit e push gradual
@@ -208,6 +228,7 @@ A implantação em produção só pode ser autorizada quando **todos** forem ver
 
 1. Etapa 8 com resultado **APROVADO** (<n>/<n>) sobre o XML final `<sha256>`.
 2. Homologação em laboratório concluída: checklist da seção 7 completo, com `validate --exported` APROVADO no laboratório e ensaio de rollback bem-sucedido.
+   **Variante sem laboratório (exceção):** se não houver laboratório, o usuário pode aprovar por escrito, para este backup, a implantação pela XML API sem a Fase A. Isso é uma exceção ao critério acima, registrada no documento da execução (`$W/docs/etapa-09.md`) com a data e o motivo. Nesse caso, o ensaio de rollback (A9) e o `validate --exported` no laboratório ficam como risco residual (seção 9), e B0 a B5 passam a ser o único teste: piloto em um DG e firewall, push gradual e testes de política por vsys.
 3. Pré-verificação do dia (B0.2): o plano recalculado sobre a configuração de produção é **idêntico** ao aprovado. Qualquer diferença exige regenerar plano, comandos e validação.
 4. Backups B1 concluídos e verificáveis.
 5. Implantação pela **XML API** (`.tsv`). A CLI só pode ser usada se A6 confirmar a sintaxe em Panorama 11.1.
@@ -240,4 +261,5 @@ Situação frente ao critério da seção 18 do CLAUDE.md:
 | Premissa (grupos de Shared resolvem para o objeto do DG no firewall) | Testes de política antes e depois em cada firewall (B4.3), começando pelo piloto |
 | `readonly` (IDs internos) | Alterações via API: o Panorama mantém os IDs; `validate --exported` ignora apenas essa seção |
 | Firewalls multi-vsys (aviso do inventário: serial em mais de um DG) | Cenário não validado em equipamento: testes de política antes e depois **por vsys** em cada firewall afetado (A8, B0.3, B4.3) |
+| Sem homologação em laboratório (variante aprovada pelo usuário) | A importação parcial, o rollback R2/R3 e o `validate --exported` nunca foram ensaiados com este XML; só a XML API tem homologação, em outra versão (11.1.x). Executar em janela aprovada, piloto primeiro, rollback R1 pronto, sem avançar a próximo DG antes de os testes de política passarem |
 | Regras sem teste automático (<n> das <n> com referência renomeada) | Revisão manual no Preview Changes (B3.1) e monitoração de logs |

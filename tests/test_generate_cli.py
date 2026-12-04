@@ -172,3 +172,151 @@ def test_stage9_template_lists_every_phase_file():
         assert f"{stem}.tsv" in prod, stem
         assert (f"{stem}.tsv" if key == 0 else f"`{stem[:3]}…`") in lab, stem
     assert "<validate-only></validate-only>" not in text
+
+
+# --- run-xmlapi.sh: aprovação da geração (F-01) e chave fora dos argumentos (F-08) ---------
+
+FAKE_CURL = r'''#!/usr/bin/env bash
+# curl falso: registra argv e o conteúdo de cada "-H @arquivo"; nunca acessa a rede.
+printf '%s\n' "$@" >> "$FAKE_DIR/argv.log"
+for a in "$@"; do
+  case "$a" in @*) cat "${a#@}" >> "$FAKE_DIR/headers.log" ;; esac
+done
+echo '<response status="success" code="20"><msg>command succeeded</msg></response>'
+'''
+
+TSV = ("seq\tphase\taction\txpath\telement\n"
+       "1\t1\tdelete\t/config/shared/address/entry[@name='X']\t\n"
+       "2\t1\tdelete\t/config/shared/address/entry[@name='Y']\t\n")
+
+
+def _runner_env(tmp_path, approve=True, reject=False):
+    import hashlib
+    from panorama_cleanup.generate_cli import APPROVAL_FILE, REJECTION_FILE, RUNNER
+
+    gen_dir = tmp_path / "gen"
+    gen_dir.mkdir()
+    (gen_dir / "run-xmlapi.sh").write_text(RUNNER)
+    tsv = gen_dir / "10-fase1.tsv"
+    tsv.write_text(TSV)
+    if approve:
+        digest = hashlib.sha256(tsv.read_bytes()).hexdigest()
+        (gen_dir / APPROVAL_FILE).write_text(f"# comentário\n{digest}  {tsv.name}\n")
+    if reject:
+        (gen_dir / REJECTION_FILE).write_text("reprovado\n")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "curl").write_text(FAKE_CURL)
+    (fake / "curl").chmod(0o755)
+    env = {"PATH": f"{fake}:/usr/bin:/bin", "FAKE_DIR": str(tmp_path), "CONFIRM_EXECUTE": "yes",
+           "PANORAMA_HOST": "panorama.invalid", "PANORAMA_API_KEY": "CHAVE-FICTICIA-123"}
+    return gen_dir, tsv, env
+
+
+def _run(gen_dir, tsv, env):
+    return subprocess.run(["bash", str(gen_dir / "run-xmlapi.sh"), str(tsv)],
+                          capture_output=True, text=True, env=env)
+
+
+def test_runner_sends_approved_file_and_key_never_in_argv(tmp_path):
+    gen_dir, tsv, env = _runner_env(tmp_path)
+    result = _run(gen_dir, tsv, env)
+    assert result.returncode == 0, result.stderr
+    assert "Concluído: 2 de 2" in result.stdout  # o curl não consumiu o stdin do laço
+    argv = (tmp_path / "argv.log").read_text()
+    assert "CHAVE-FICTICIA-123" not in argv
+    assert (tmp_path / "headers.log").read_text().splitlines() == ["X-PAN-KEY: CHAVE-FICTICIA-123"] * 2
+
+
+@pytest.mark.parametrize("approve, reject, tamper", [
+    (False, False, False),   # sem APROVADO
+    (True, True, False),     # REPROVADO.txt presente
+    (True, False, True),     # .tsv alterado depois da aprovação
+])
+def test_runner_refuses_without_valid_approval(tmp_path, approve, reject, tamper):
+    gen_dir, tsv, env = _runner_env(tmp_path, approve=approve, reject=reject)
+    if tamper:
+        tsv.write_text(TSV + "3\t1\tdelete\t/config/shared/address/entry[@name='Z']\t\n")
+    result = _run(gen_dir, tsv, env)
+    assert result.returncode == 3
+    assert "RECUSADO" in result.stderr
+    assert not (tmp_path / "argv.log").exists()  # nada foi enviado
+
+
+def test_runner_dry_run_refused_when_rejected(tmp_path):
+    gen_dir, tsv, env = _runner_env(tmp_path, reject=True)
+    env.pop("CONFIRM_EXECUTE")
+    result = _run(gen_dir, tsv, env)
+    assert result.returncode == 3 and not (tmp_path / "argv.log").exists()
+
+
+# --- roteiro de push: hierarquia calculada do backup (F-02) -------------------------------
+
+def test_hierarchy_note_reports_nested_and_unknown_dgs():
+    from panorama_cleanup.generate_cli import hierarchy_note
+
+    flat = hierarchy_note([("DG-RJ", "shared"), ("DG-BH", "shared")])
+    assert "todos os DGs são filhos diretos de Shared" in flat
+    nested = hierarchy_note([("DG-BH", "shared"), ("DG-BH-FILIAL", "DG-BH")])
+    assert "filhos diretos" not in nested and "`DG-BH-FILIAL` (filho de `DG-BH`)" in nested
+    unknown = hierarchy_note([("DG-X", "UNKNOWN")])
+    assert "filhos diretos" not in unknown and "DESCONHECIDA" in unknown and "`DG-X`" in unknown
+    assert "filhos diretos" not in hierarchy_note(None)
+
+
+def test_commit_doc_uses_fixture_hierarchy():
+    """Regressão: o texto fixo dizia que todos os DGs eram filhos diretos de Shared."""
+    from panorama_cleanup.generate_cli import documents
+    from panorama_cleanup.xml_reader import parse_backup, read_device_groups
+
+    tree = parse_backup(FIXTURES / "panorama_deps.xml")
+    dgs, _ = read_device_groups(tree)
+    meta = _Meta(device_groups=[d.name for d in dgs], containers=[],
+                 dg_parents=[(d.name, d.parent) for d in dgs])
+    doc = documents(meta, {0: 0, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0})["60-commit-e-push.md"]
+    assert "todos os DGs são filhos diretos" not in doc
+    assert "`DG-BH-FILIAL` (filho de `DG-BH`)" in doc
+
+
+def test_import_containers_drop_nested_and_put_shared_first():
+    from panorama_cleanup.generate_cli import import_containers
+
+    dg = "/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-RJ']"
+    got = import_containers([f"{dg}/address", "/config/shared/address", "/config/shared",
+                             f"{dg}/post-rulebase/security", "/config/shared/service"])
+    assert got == ["/config/shared", f"{dg}/address", f"{dg}/post-rulebase/security"]
+
+
+def test_import_doc_is_main_path_with_integrity_check():
+    from panorama_cleanup.generate_cli import documents
+
+    dg = "/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-RJ']"
+    meta = _Meta(device_groups=["DG-RJ"], containers=[f"{dg}/address", "/config/shared/address"],
+                 final_name="b.final.xml", final_sha="abc")
+    docs = documents(meta, {0: 0, 1: 1, 2: 1, 3: 1, 4: 1, 5: 0})
+    assert "70-alternativa-load-config-partial.md" not in docs
+    doc = docs["70-importacao-xml-final.md"]
+    assert "shasum -a 256 -c b.final.xml.sha256" in doc and "validate --exported" in doc
+    assert doc.index("`shared/address`") < doc.index("device-group/entry[@name='DG-RJ']/address`")
+    readme = docs["00-LEIA-ME.md"]
+    assert readme.index("importação do XML final (condicionada a ensaio no laboratório)") < readme.index(
+        "## Ordem de execução pela XML API")
+
+
+def test_commit_or_push_lines_detects_commit_all_and_push(tmp_path):
+    """F-06: a verificação também pega commit-all (push do Panorama), push e ação fora de config."""
+    from panorama_cleanup.generate_cli import commit_or_push_lines
+
+    ok_tsv = tmp_path / "10.tsv"
+    ok_tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tset\t/config/shared/address\t<x/>\n")
+    ok_cli = tmp_path / "10.cli"
+    ok_cli.write_text("# commit não é executado aqui\nset shared address X ip-netmask 198.51.100.11\n"
+                      "set shared address X description \"commit later\"\n")
+    assert commit_or_push_lines({"10.tsv": ok_tsv, "10.cli": ok_cli}) == []
+    for text in ("commit\n", "commit-all shared-policy device-group DG\n", "push\n", "  Commit force\n"):
+        bad = tmp_path / "x.cli"
+        bad.write_text(text)
+        assert commit_or_push_lines({"x.cli": bad}), text
+    bad_tsv = tmp_path / "x.tsv"
+    bad_tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tcommit\t\t\n")
+    assert commit_or_push_lines({"x.tsv": bad_tsv})

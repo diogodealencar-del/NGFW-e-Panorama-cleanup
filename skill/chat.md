@@ -11,7 +11,7 @@ Conduz a ferramenta `panorama-cleanup`, que vem dentro desta skill, sobre um bac
 
 ## Antes de tudo: confidencialidade
 
-O backup completo contém hashes de senha, chaves e certificados. **Antes de abrir o arquivo**, pergunte ao usuário se o contrato do cliente permite processá-lo aqui. Se não permitir, não prossiga e indique a alternativa: o mesmo fluxo no Claude Code, com o plugin `panorama-cleanup` do repositório da equipe, em que nada sai da máquina.
+O backup completo contém hashes de senha, chaves e certificados. **Antes de abrir o arquivo**, pergunte ao usuário se o contrato do cliente permite processá-lo aqui. Se não permitir, não prossiga e indique as alternativas: o plugin `panorama-cleanup` no Claude Code, em que o backup não é enviado inteiro, mas trechos de relatórios e logs lidos pelo agente (nomes de objetos, IPs, Device Groups) vão para o provedor do modelo; ou a ferramenta rodada direto no terminal, sem agente, em que nada sai da máquina.
 
 Não aceite backups recortados ou editados à mão (por exemplo, sem templates): referências fora dos trechos mantidos deixariam de ser vistas e objetos em uso poderiam ser classificados como não utilizados. Use sempre o export completo do Panorama.
 

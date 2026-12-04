@@ -102,10 +102,10 @@ def test_fixture_is_transparent_in_every_phase(deps):
 
 def test_rename_uses_dg_suffix_and_updates_rule(deps):
     an, plan = deps
-    assert decision(an, plan, "DG-RJ", "SHADOW").new_name == "SHADOW-192.0.2.99"
+    assert decision(an, plan, "DG-RJ", "SHADOW").new_name == "SHADOW_DG-RJ"
     (u,) = plan.rule_updates
     assert (u["source_name"], u["field"], u["old"], u["new"]) == (
-        "RJ-R1", "destination", "SHADOW", "SHADOW-192.0.2.99")
+        "RJ-R1", "destination", "SHADOW", "SHADOW_DG-RJ")
 
 
 def test_override_used_by_shared_definition_stays_local(deps):
@@ -135,10 +135,10 @@ def test_conflict_between_dgs_renames_each(write):
         "DG-B": "<address>" + addr("X", "2.2.2.2") + "</address>" + rule("RB", "X"),
     }))
     an, plan = analyze(path)
-    assert decision(an, plan, "DG-A", "X").new_name == "X-198.51.100.11"
-    assert decision(an, plan, "DG-B", "X").new_name == "X-2.2.2.2"
+    assert decision(an, plan, "DG-A", "X").new_name == "X_DG-A"
+    assert decision(an, plan, "DG-B", "X").new_name == "X_DG-B"
     assert {(u["source_name"], u["new"]) for u in plan.rule_updates} == {
-        ("RA", "X-198.51.100.11"), ("RB", "X-2.2.2.2")}
+        ("RA", "X_DG-A"), ("RB", "X_DG-B")}
     assert all(v[3] == 0 for v in plan.verification)
 
 
@@ -156,8 +156,8 @@ def test_identical_copies_across_dgs_consolidate_into_one(write):
 
 def test_name_collision_is_pending(write):
     path = write(panorama({
-        "DG-A": "<address>" + addr("X", "198.51.100.11") + addr("X-198.51.100.11", "3.3.3.3") + "</address>"
-                + rule("RA", "X", "X-198.51.100.11"),
+        "DG-A": "<address>" + addr("X", "198.51.100.11") + addr("X_DG-A", "3.3.3.3") + "</address>"
+                + rule("RA", "X", "X_DG-A"),
     }, shared="<address>" + addr("X", "2.2.2.2") + "</address>"))
     an, plan = analyze(path)
     d = decision(an, plan, "DG-A", "X")
@@ -183,9 +183,9 @@ def test_local_group_member_updated_in_place(write):
               + rule("RS", "G", rulebase="pre-rulebase")))
     an, plan = analyze(path)
     assert decision(an, plan, "DG-A", "G").action == KEEP_LOCAL
-    assert decision(an, plan, "DG-A", "X").new_name == "X-198.51.100.11"
+    assert decision(an, plan, "DG-A", "X").new_name == "X_DG-A"
     (u,) = plan.object_updates
-    assert (u["field"], u["old"], u["new"]) == ("static", "X", "X-198.51.100.11")
+    assert (u["field"], u["old"], u["new"]) == ("static", "X", "X_DG-A")
     ops = [op for _, op, _, _ in operation_sequence(an.inventory, plan)]
     assert "UPDATE_OBJECT_REFERENCE" in ops
     assert all(v[3] == 0 for v in plan.verification)
@@ -200,7 +200,7 @@ def test_moved_group_copy_gets_renamed_member(write):
     an, plan = analyze(path)
     assert decision(an, plan, "DG-A", "G").action == MOVE
     (u,) = plan.object_updates
-    assert u["new"] == "X-198.51.100.11" and u["source_action"] == MOVE
+    assert u["new"] == "X_DG-A" and u["source_action"] == MOVE
 
 
 def test_unused_shared_that_becomes_used_is_not_deleted(write):
@@ -317,3 +317,35 @@ def test_consolidation_compares_value_in_consumer_context(write):
     assert decision(an, plan, "DG-A", "G").action != CONSOLIDATE
     assert all(v[3] == 0 for v in plan.verification)
     assert plan.demotions == []
+
+
+def test_shared_unused_outside_sanitation_scope_is_kept(write):
+    """F-09: em Shared, como nos DGs, só tipos de MOVABLE_TYPES recebem DELETE_UNUSED."""
+    shared = ('<region><entry name="REG-SEM-USO"><address><member>10.9.9.0/24</member></address>'
+              '</entry></region><address>' + addr("ADDR-SEM-USO", "10.9.9.9") + "</address>")
+    an, plan = analyze(write(panorama({"DG-A": ""}, shared=shared)))
+    region = decision(an, plan, "shared", "REG-SEM-USO", "region")
+    assert an.usage[region.key].status == "UNUSED"
+    assert region.action == KEEP and "fora do escopo" in region.reason
+    assert decision(an, plan, "shared", "ADDR-SEM-USO", "address").action == DELETE_UNUSED
+
+
+def test_external_dynamic_lists_are_never_touched(write):
+    # EDL idêntica e sem uso em DG-A e em Shared seria candidata a CONSOLIDATE/DELETE_UNUSED;
+    # EDL de nome conflitante usada em regra seria RENAME_MOVE. Nenhuma é alterada
+    # (decisão do usuário, 03/12/2026; revisão independente F-01).
+    def edl(name, url):
+        return (f'<entry name="{name}"><type><ip><url>{url}</url></ip></type></entry>')
+    same = edl("E1", "http://x/a.txt")
+
+    def lists(url):  # um único contêiner external-list por escopo, como no Panorama
+        return "<external-list>" + same + edl("E2", url) + "</external-list>"
+    path = write(panorama({"DG-A": lists("http://x/b.txt") + rule("RA", "E2")},
+                          shared=lists("http://x/c.txt")))
+    an, plan = analyze(path)
+    for scope in ("DG-A", "shared"):
+        for name in ("E1", "E2"):
+            d = decision(an, plan, scope, name, "external-list")
+            assert d.action in (KEEP_LOCAL, KEEP) and "External Dynamic List" in d.reason, (scope, name)
+    for op in operation_sequence(an.inventory, plan):
+        assert op["object_type"] != "external-list"

@@ -1,7 +1,7 @@
 """Regras de negócio da 0.3.0 (pedido do usuário):
 
 1. objetos sem uso são excluídos;
-2. mesmo nome com valor diferente: NOME-IP / NOME-FQDN / NOME-PROTOCOLO-PORTA;
+2. mesmo nome com valor diferente: NOME_DG;
 3. local e Shared com mesmo nome e valor: o local sai; a descrição de Shared prevalece e,
    se só o local tiver descrição, ela é copiada para o objeto de Shared;
 4. todo o restante vai para Shared, inclusive membros presos a grupos de Shared que
@@ -55,29 +55,42 @@ def _svc(name, port, proto="tcp"):
 
 # --- regra 2: nome ------------------------------------------------------------------
 
-def test_conflict_name_by_value():
-    el = etree.fromstring
-    assert conflict_name("SRV", "address", el("<e><ip-netmask>10.1.1.1</ip-netmask></e>"), "DG")[0] == "SRV-10.1.1.1"
-    assert conflict_name("SRV", "address", el("<e><ip-netmask>10.1.1.1/32</ip-netmask></e>"), "DG")[0] == "SRV-10.1.1.1"
-    assert conflict_name("NET", "address", el("<e><ip-netmask>192.0.2.0/24</ip-netmask></e>"), "DG")[0] == "NET-192.0.2.0-24"
-    assert conflict_name("R", "address", el("<e><ip-range>192.0.2.1-192.0.2.9</ip-range></e>"), "DG")[0] == "R-192.0.2.1-192.0.2.9"
-    assert conflict_name("W", "address", el("<e><fqdn>portal.empresa.com.br</fqdn></e>"), "DG")[0] == "W-portal.empresa.com.br"
-    assert conflict_name("AV", "service", el(_svc("AV", "8764")), "DG")[0] == "AV-tcp-8764"
-    assert conflict_name("M", "service", el(_svc("M", "80,443")), "DG")[0] == "M-tcp-80_443"
-    assert conflict_name("G", "address-group", el("<e/>"), "DG-A")[0] == "G_DG-A"
-    assert not valid_name("X-2001:db8::1")
+def test_conflict_name_by_device_group():
+    assert conflict_name("SVC-APP-UDP-1494", "Filial_A") == "SVC-APP-UDP-1494_Filial_A"
+    assert conflict_name("app.exemplo.com", "Filial_A") == "app.exemplo.com_Filial_A"
+    assert conflict_name("389", "Filial_B") == "389_Filial_B"
+    assert not valid_name("X:1")
 
 
-def test_ipv6_conflict_is_pending_not_truncated(write):
+def test_ipv6_conflict_renames_by_dg(write):
     path = write(panorama({
         "DG-A": "<address>" + addr("V6", "2001:db8::1") + "</address>" + rule("RA", "V6"),
     }, shared="<address>" + addr("V6", "2001:db8::2") + "</address>"))
     _, lp = _plan(path)
     d = _decision(lp, "DG-A", "V6")
-    assert d.action == PENDING and "inválido" in d.reason
+    assert (d.action, d.new_name) == (RENAME_MOVE, "V6_DG-A")
 
 
-def test_same_new_name_in_two_dgs_consolidates_with_rename(write):
+def test_services_with_different_source_port_get_one_name_per_dg(write):
+    other = ('<entry name="U"><protocol><udp><port>9996</port><source-port>9996</source-port>'
+             "</udp></protocol></entry>")
+    path = write(panorama({
+        "DG-A": "<service>" + _svc("U", "9996", "udp") + "</service>",
+        "DG-B": "<service>" + other + "</service>",
+    }, shared=""))
+    original = parse_backup(path)
+    for r in original.xpath("//device-group/entry"):
+        r.append(etree.fromstring(
+            '<post-rulebase><security><rules><entry name="R%s"><service><member>U</member>'
+            "</service></entry></rules></security></post-rulebase>" % r.get("name")))
+    lp = plan_with_localization(original)
+    assert _decision(lp, "DG-A", "U").new_name == "U_DG-A"
+    assert _decision(lp, "DG-B", "U").new_name == "U_DG-B"
+    result, _ = _apply(original, lp)
+    assert compare_rules(original, result.tree).ok
+
+
+def test_equal_values_in_two_dgs_conflicting_with_shared_get_one_object_each(write):
     path = write(panorama({
         "DG-A": "<address>" + addr("SRV", "10.1.1.1") + "</address>" + rule("RA", "SRV"),
         "DG-B": "<address>" + addr("SRV", "10.1.1.1") + "</address>" + rule("RB", "SRV"),
@@ -85,23 +98,34 @@ def test_same_new_name_in_two_dgs_consolidates_with_rename(write):
     }, shared="<address>" + addr("SRV", "10.9.9.9") + "</address>"))
     original, lp = _plan(path)
     a, b = _decision(lp, "DG-A", "SRV"), _decision(lp, "DG-B", "SRV")
-    assert (a.action, a.new_name) == (RENAME_MOVE, "SRV-10.1.1.1")
-    assert (b.action, b.new_name) == (CONSOLIDATE, "SRV-10.1.1.1")
+    assert (a.action, a.new_name) == (RENAME_MOVE, "SRV_DG-A")
+    assert (b.action, b.new_name) == (RENAME_MOVE, "SRV_DG-B")
     assert {(u["source_name"], u["new"]) for u in lp.plan.rule_updates} == {
-        ("RA", "SRV-10.1.1.1"), ("RB", "SRV-10.1.1.1")}
+        ("RA", "SRV_DG-A"), ("RB", "SRV_DG-B")}
     result, _ = _apply(original, lp)
     assert compare_rules(original, result.tree).ok
-    assert len(result.tree.xpath("/config/shared/address/entry[@name='SRV-10.1.1.1']")) == 1
+    for name in ("SRV_DG-A", "SRV_DG-B"):
+        assert len(result.tree.xpath(f"/config/shared/address/entry[@name='{name}']")) == 1
+
+
+def test_same_name_and_value_without_conflict_still_becomes_one_object(write):
+    path = write(panorama({
+        "DG-A": "<address>" + addr("SRV", "10.1.1.1") + "</address>" + rule("RA", "SRV"),
+        "DG-B": "<address>" + addr("SRV", "10.1.1.1") + "</address>" + rule("RB", "SRV"),
+    }))
+    original, lp = _plan(path)
+    assert _decision(lp, "DG-B", "SRV").new_name == "SRV"
+    assert lp.plan.rule_updates == []
 
 
 def test_existing_shared_object_with_same_new_name_and_value_is_reused(write):
     path = write(panorama({
         "DG-A": "<address>" + addr("SRV", "10.1.1.1") + "</address>" + rule("RA", "SRV"),
-    }, shared="<address>" + addr("SRV", "10.9.9.9") + addr("SRV-10.1.1.1", "10.1.1.1") + "</address>"
-              + rule("RS", "SRV-10.1.1.1", rulebase="pre-rulebase")))
+    }, shared="<address>" + addr("SRV", "10.9.9.9") + addr("SRV_DG-A", "10.1.1.1") + "</address>"
+              + rule("RS", "SRV_DG-A", rulebase="pre-rulebase")))
     original, lp = _plan(path)
     d = _decision(lp, "DG-A", "SRV")
-    assert (d.action, d.new_name) == (CONSOLIDATE, "SRV-10.1.1.1")
+    assert (d.action, d.new_name) == (CONSOLIDATE, "SRV_DG-A")
     result, _ = _apply(original, lp)
     assert compare_rules(original, result.tree).ok
 
@@ -157,7 +181,7 @@ def _pinned(write):
 def test_phase0_frees_member_pinned_by_shared_group(write):
     original, lp = _plan(_pinned(write))
     assert lp.pairs == [("address-group", "G", "DG-A")]
-    assert (_decision(lp, "DG-A", "X").action, _decision(lp, "DG-A", "X").new_name) == (RENAME_MOVE, "X-10.1.1.1")
+    assert (_decision(lp, "DG-A", "X").action, _decision(lp, "DG-A", "X").new_name) == (RENAME_MOVE, "X_DG-A")
     g = _decision(lp, "DG-A", "G")
     assert (g.action, g.new_name) == (RENAME_MOVE, "G_DG-A")
     assert all(v[3] == 0 for v in lp.plan.verification)
@@ -165,7 +189,7 @@ def test_phase0_frees_member_pinned_by_shared_group(write):
     result, ops = _apply(original, lp)
     t = result.tree
     assert not t.xpath("//device-group/entry/address/entry|//device-group/entry/address-group/entry")
-    assert t.xpath("/config/shared/address-group/entry[@name='G_DG-A']/static/member/text()") == ["X-10.1.1.1"]
+    assert t.xpath("/config/shared/address-group/entry[@name='G_DG-A']/static/member/text()") == ["X_DG-A"]
     assert t.xpath("/config/shared/address-group/entry[@name='G']/static/member/text()") == ["X"]
     assert compare_rules(original, t).ok
     assert [o["operation"] for o in ops if o["phase"] == 0] == ["CREATE_LOCAL_COPY"]
@@ -214,3 +238,44 @@ def test_rule_equivalence_detects_ip_port_and_app_changes(write):
         changed.xpath(xpath)[0].text = value
         r = compare_rules(original, changed)
         assert not r.ok and len(r.differences) == 1
+
+
+def test_service_differing_only_by_override_is_renamed_and_identical_is_consolidated(write):
+    over = ('<entry name="S"><protocol><tcp><port>1494</port><override><no/></override></tcp>'
+            "</protocol></entry>")
+    path = write(panorama({
+        "DG-A": "<service>" + _svc("S", "1494") + "</service>",
+        "DG-B": "<service>" + over + "</service>",
+    }, shared="<service>" + over + "</service>"))
+    original = parse_backup(path)
+    for r in original.xpath("//device-group/entry"):
+        r.append(etree.fromstring(
+            '<post-rulebase><security><rules><entry name="R%s"><service><member>S</member></service>'
+            "</entry></rules></security></post-rulebase>" % r.get("name")))
+    lp = plan_with_localization(original)
+    a, b = _decision(lp, "DG-A", "S"), _decision(lp, "DG-B", "S")
+    assert (a.action, a.new_name) == (RENAME_MOVE, "S_DG-A")
+    assert (b.action, b.new_name) == (CONSOLIDATE, "S")
+    result, _ = _apply(original, lp)
+    assert compare_rules(original, result.tree).ok
+
+
+def test_three_dgs_two_equal_one_different_without_shared_homonym_each_get_own_name(write):
+    """CLAUDE.md §5B: sem homônimo em Shared e com divergência entre DGs, um objeto por DG."""
+    def dg(name, port):  # o objeto precisa ser usado; sem uso seria apenas candidato a exclusão
+        return ("<service>" + _svc("S", port) + "</service><post-rulebase><security><rules>"
+                f'<entry name="R{name}"><service><member>S</member></service></entry>'
+                "</rules></security></post-rulebase>")
+    path = write(panorama({"DG-A": dg("A", "1000"), "DG-B": dg("B", "1000"),
+                           "DG-C": dg("C", "2000")}, shared=""))
+    original = parse_backup(path)
+    lp = plan_with_localization(original)
+    for dg in ("DG-A", "DG-B", "DG-C"):
+        d = _decision(lp, dg, "S")
+        assert (d.action, d.new_name) == (RENAME_MOVE, "S_" + dg)
+    result, _ = _apply(original, lp)
+    assert compare_rules(original, result.tree).ok
+    for dg in ("DG-A", "DG-B", "DG-C"):
+        members = result.tree.xpath(
+            f"//device-group/entry[@name='{dg}']//rules/entry/service/member/text()")
+        assert members == ["S_" + dg]

@@ -4,21 +4,24 @@ Ferramenta de análise, auditoria e saneamento de backups XML do Palo Alto Netwo
 
 As regras do projeto estão no [`CLAUDE.md`](CLAUDE.md). A prioridade absoluta é preservar a integridade das configurações e das políticas.
 
+## Escopo do repositório
+
+Repositório para este projeto e para futuros trabalhos em NGFW e Panorama. Nenhum dado que identifique cliente entra no git: ver a [§20 do `CLAUDE.md`](CLAUDE.md#20-confidencialidade-do-repositório). Backups, relatórios e registros de execução ficam fora do repositório.
+
 ## Status
 
-Etapas 1 a 8 implementadas e validadas em Panorama PAN-OS 11.1 (incluindo commit e push em ambiente real). Versão 0.3.0: nomes por valor (`NOME-IP`, `NOME-FQDN`, `NOME-PROTOCOLO-PORTA`), herança de descrição na consolidação, fase 0 para mover objetos presos a grupos de Shared e verificador independente de IP, porta e application como bloqueio (docs/arquitetura.md D18, D20, D28 e D29). A fase 0 e a 0.3.0 foram homologadas em um Panorama 11.1 de laboratório (fases 0 a 4 pela XML API, Validate Changes e `validate --exported` aprovados, commit no Panorama), sem push para firewalls nem ensaio de rollback; comportamentos e armadilhas observados em [`docs/homologacao-panorama-11.1.md`](docs/homologacao-panorama-11.1.md). Homologar antes de produção. Todos os modos implementados: `inventory`, `analyze`, `plan`, `apply` e `validate`. Implantação pela Panorama XML API. Procedimento: [`docs/procedimento-uso-da-ferramenta.md`](docs/procedimento-uso-da-ferramenta.md); modelo de homologação, implantação e rollback: [`docs/modelo-etapa-09.md`](docs/modelo-etapa-09.md). Como a ferramenta foi construída (prompts por etapa e decisões): [`Procedimento_Panorama_Configuration_Analyzer.md`](Procedimento_Panorama_Configuration_Analyzer.md).
+Etapas 1 a 8 implementadas e validadas em Panorama PAN-OS 11.1 (commit no Panorama de laboratório; **nenhum push para firewalls foi executado com esta ferramenta até hoje**). A versão 0.3.0 introduziu nomes por valor (`NOME-IP`, `NOME-FQDN`, `NOME-PROTOCOLO-PORTA`), herança de descrição na consolidação, fase 0 para mover objetos presos a grupos de Shared e verificador independente de IP, porta e application como bloqueio (docs/arquitetura.md D18, D20, D28 e D29). Desde a 0.3.2 (ainda sem homologação), o nome em conflito passou a ser `NOME_DG`, um objeto por DG; os nomes por valor deixaram de valer. A fase 0 e a 0.3.0 foram homologadas em um Panorama 11.1 de laboratório (fases 0 a 4 pela XML API, Validate Changes e `validate --exported` aprovados, commit no Panorama), sem push para firewalls nem ensaio de rollback; comportamentos e armadilhas observados em [`docs/homologacao-panorama-11.1.md`](docs/homologacao-panorama-11.1.md). Homologar antes de produção. Todos os modos implementados: `inventory`, `analyze`, `plan`, `apply`, `validate` e `compare` (relatório de diferenças entre dois XMLs, somente leitura, fora da sequência). Implantação em produção pela importação do XML final (`load config partial` só dos contêineres alterados, com pré-verificação estrita `compare --import-precheck`, conferência do `.sha256` e `validate --exported` antes do commit; **caminho ainda não homologado: nenhuma implantação em produção antes do ensaio aprovado no laboratório**); a XML API é o único caminho já homologado, usada no laboratório. Procedimento: [`docs/procedimento-uso-da-ferramenta.md`](docs/procedimento-uso-da-ferramenta.md); modelo de homologação, implantação e rollback: [`docs/modelo-etapa-09.md`](docs/modelo-etapa-09.md). Como a ferramenta foi construída (prompts por etapa e decisões): [`Procedimento_Panorama_Configuration_Analyzer.md`](Procedimento_Panorama_Configuration_Analyzer.md).
 
 ## Instalação
 
 Windows e Linux: ver [`docs/procedimento-windows-linux.md`](docs/procedimento-windows-linux.md) (instalação, PowerShell, Git Bash e validação no primeiro uso). Os comandos abaixo valem para macOS e Linux.
 
-Executável Offiline sem IA
-https://github.com/diogodealencar-del/panorama-cleanup/releases/tag/v0.3.0-windows.1
+macOS (Apple Silicon e Intel, macOS 10.13 ou mais novo): app com interface gráfica e CLI em `.dmg`, gerado por `scripts/build_macos.py`. Instalação, liberação no Gatekeeper (app sem notarização) e compilação em [`docs/macos-executable.md`](docs/macos-executable.md).
 
 Pré-requisitos: macOS ou Linux com `git`, Python 3.9+ e [`pipx`](https://pipx.pypa.io) (`brew install pipx` no macOS). Para a skill, o [Claude Code](https://claude.com/claude-code).
 
 ```sh
-git clone https://github.com/diogodealencar-del/panorama-cleanup.git ~/panorama-cleanup
+git clone https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup.git ~/panorama-cleanup
 pipx install -e ~/panorama-cleanup          # comando `panorama-cleanup` em qualquer pasta
 panorama-cleanup --version
 ```
@@ -54,8 +57,8 @@ Desenvolvimento: `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && 
 
 No claude.ai: **Settings → Capabilities**, ative a execução de código e, em **Skills**, envie o zip. Depois, numa conversa, anexe o export XML do Panorama e peça, por exemplo, "analise este backup do Panorama". A skill pergunta sobre confidencialidade antes de abrir o arquivo e conduz as etapas com aprovação entre elas. Relatórios, XML final e comandos ficam disponíveis para download.
 
-- O backup é enviado ao claude.ai: use somente quando o contrato do cliente permitir. Caso contrário, use o plugin do Claude Code, em que tudo roda localmente.
-- O zip leva o código, a configuração, o modelo da Etapa 9, o registro da homologação em Panorama 11.1, os guias de CLI presentes em `docs/referencias/` e as bibliotecas Python puras (`defusedxml`, `openpyxl`, `et_xmlfile`). O `lxml` precisa existir no ambiente; a skill confere com `run.py --check`.
+- O backup é enviado ao claude.ai: use somente quando o contrato do cliente permitir. No plugin do Claude Code, a ferramenta roda localmente e o backup não é enviado inteiro, **mas o que o agente lê (trechos de relatórios, logs e saídas, com nomes de objetos, IPs e Device Groups) vai para o provedor do modelo**. Confira se o contrato e a LGPD permitem isso; se não permitirem, rode a ferramenta direto no terminal, sem agente (ver Uso).
+- O zip leva o código, a configuração, o modelo da Etapa 9, o registro da homologação em Panorama 11.1, os guias de CLI presentes em `docs/referencias/` e a biblioteca Python pura `defusedxml`. O `lxml` e o `openpyxl` precisam existir no ambiente (o claude.ai aceita no máximo 200 arquivos no zip, e o `openpyxl` sozinho tem ~190); a skill confere com `run.py --check`.
 - A mesma pasta (zip extraído) serve para outros agentes que leem `SKILL.md`, desde que executem Python.
 - As instruções vêm de `skill/` (fonte única). O build também regenera `claude-plugin/skills/panorama-cleanup/SKILL.md`; não edite esse arquivo diretamente. `python scripts/build_skill.py --check` (e o teste `tests/test_build_skill.py`) acusam divergência.
 
@@ -88,7 +91,8 @@ panorama-cleanup plan --stage commands --input input/<backup>.xml --plan <run pl
 | `analyze` | só relatórios | Utilização, dependências, duplicidades e conflitos |
 | `plan` | só relatórios | Plano de alterações e comandos propostos |
 | `apply` | cópia do XML | Aplica o plano em uma cópia; nunca altera o original |
-| `validate` | só relatórios | Compara original e modificado |
+| `validate` | só relatórios | Compara original e modificado; APROVADO ou NÃO APROVADO |
+| `compare` | só relatórios | Diferenças detalhadas entre dois XMLs, sem plano; `--import-precheck` faz a pré-verificação estrita da importação |
 
 Cada etapa deve ser iniciada manualmente; nenhum modo inicia a próxima etapa automaticamente. A ferramenta não acessa o Panorama nem faz commit ou push.
 
@@ -103,7 +107,11 @@ output/xml/         XML transformado por execução (modo apply)
 cli/                comandos PAN-OS CLI / XML API gerados, por execução
 rollback/           material de rollback, por execução
 logs/               um log por execução
-scripts/            utilitários (check_env.py)
+scripts/            utilitários (check_env.py, build_skill.py, review_report.py)
+skill/              fonte das instruções da skill (claude.ai e plugin)
+claude-plugin/      plugin do Claude Code (SKILL.md gerado por build_skill.py)
+.claude-plugin/     marketplace do plugin
+dist/               zips gerados pelo build (fora do git)
 tests/              testes automatizados e fixtures XML
 docs/               arquitetura e andamento das etapas
 ```

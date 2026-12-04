@@ -115,9 +115,11 @@ def read_device_groups(tree: etree._ElementTree) -> tuple:
     warnings = []
 
     readonly = {}
-    for entry in root.findall(
-        f"readonly/devices/entry[@name='{device.get('name')}']/device-group/entry"
-    ):
+    # Compara o atributo diretamente: findall usa ElementPath, que não aceita concat() e
+    # quebraria (SyntaxError) com aspas no nome.
+    ro_devices = [e for e in root.findall("readonly/devices/entry")
+                  if e.get("name") == device.get("name")]
+    for entry in (e for d in ro_devices for e in d.findall("device-group/entry")):
         readonly[entry.get("name")] = entry
 
     groups = {}

@@ -20,7 +20,10 @@ precisa ser idêntico (C14N) ao XML final validado.
 from __future__ import annotations
 
 import copy
+from pathlib import Path
+import os
 import re
+import uuid
 from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
@@ -342,9 +345,62 @@ def _write_lf(path: Path, text: str) -> None:
         fh.write(text)
 
 
-def write_command_files(out_dir, api_ops, inv_types, meta: dict) -> dict:
-    """Grava os arquivos de comandos; devolve {nome: caminho} e o índice de comandos."""
+
+def _cli_header_notice(meta) -> list:
+    if meta["cli_validated"]:
+        return [
+            f"# CLI CONFERIDA contra a hierarquia de Panorama {meta['cli_newer_versions'] or meta['cli_version']} do PAN-OS CLI Quick Start",
+            f"# (versão de referência >= backup {meta['panos']}; CLAUDE.md §16: compatibilidade presumida, NÃO testada",
+            f"# em Panorama {meta['cli_version']}). Prefira a XML API (.tsv); em caso de recusa de comando, pare e use a XML API.",
+        ]
+    return [
+        f"# ATENÇÃO: CLI NÃO VALIDADA PARA PANORAMA {meta['panos']}. As linhas correspondem à",
+        f"# hierarquia de Panorama {meta['cli_other_versions'] or '-'} do PAN-OS CLI Quick Start; o guia não",
+        f"# traz a hierarquia de Panorama {meta['cli_version']} (cli-syntax-check.csv). Use a XML API (.tsv).",
+        f"# Só use este arquivo após confirmar a sintaxe em um Panorama {meta['cli_version']} de laboratório.",
+    ]
+
+
+def _cli_sources_text(meta, s) -> str:
+    if meta["cli_validated"]:
+        return (f"- **CLI — conferida, compatibilidade presumida**: das {meta['cli_checked']} linhas, "
+                f"{meta['cli_in_target']} constam na hierarquia {meta['cli_version']} do {s['cli_guide']} e "
+                f"{meta['cli_in_newer']} constam na hierarquia de Panorama {meta['cli_newer_versions'] or '-'} "
+                f"(versão de referência superior ao backup; CLAUDE.md §16 permite presumir a compatibilidade). "
+                f"**Não foi testada em Panorama {meta['cli_version']}**: um comando documentado só em versão "
+                f"superior pode ser recusado. Detalhe em `cli-syntax-check.csv`. A XML API continua sendo a "
+                f"forma de implantação homologada.")
+    return (f"- **CLI — não validada para Panorama {meta['cli_version']}**: das {meta['cli_checked']} linhas, "
+            f"{meta['cli_in_target']} constam na hierarquia {meta['cli_version']} do {s['cli_guide']} e "
+            f"{meta['cli_other']} constam apenas na hierarquia de Panorama {meta['cli_other_versions'] or '-'}. "
+            f"A seção {meta['cli_version']} desse guia é a hierarquia de firewall e não inclui `device-group` "
+            f"nem os objetos de Shared do Panorama. Detalhe em `cli-syntax-check.csv`. Pela regra do projeto, "
+            f"comandos de versão inferior à do backup não são presumidos válidos: a CLI só pode ser usada "
+            f"depois de confirmada em um Panorama {meta['cli_version']} de laboratório (ver `50-validacao.md`).")
+
+
+def _cli_validation_need(meta) -> str:
+    return "recomendada antes de usar qualquer `.cli`" if meta["cli_validated"] else "obrigatória antes de usar qualquer `.cli`"
+
+
+def _cli_validation_reason(meta) -> str:
+    if meta["cli_validated"]:
+        return (f"as linhas foram conferidas contra a hierarquia {meta['cli_newer_versions'] or meta['cli_version']} "
+                f"(`cli-syntax-check.csv`), sem teste em Panorama {meta['cli_version']}.")
+    return f"o guia não traz a hierarquia de Panorama {meta['cli_version']} (`cli-syntax-check.csv`)."
+
+
+def write_command_files(out_dir, api_ops, inv_types, meta: dict, guard=None) -> dict:
+    """Grava os arquivos de comandos; devolve {nome: caminho} e o índice de comandos.
+
+    guard(path) valida cada destino ANTES da gravação (safety.ensure_writable_target);
+    devolve o caminho a gravar. Sem guard (testes unitários), grava direto.
+    """
     import csv
+
+    def target(name: str) -> Path:
+        path = out_dir / name
+        return guard(path) if guard else path
 
     out_dir.mkdir(parents=True, exist_ok=True)
     groups = {key: [] for key, _, _ in PHASE_FILES}
@@ -356,7 +412,7 @@ def write_command_files(out_dir, api_ops, inv_types, meta: dict) -> dict:
         ops = groups[key]
         if key in (0, 5) and not ops:
             continue
-        tsv = out_dir / f"{stem}.tsv"
+        tsv = target(f"{stem}.tsv")
         with open(tsv, "w", encoding="utf-8", newline="") as fh:
             fh.write("seq\tphase\taction\txpath\telement\n")
             for op in ops:
@@ -366,15 +422,12 @@ def write_command_files(out_dir, api_ops, inv_types, meta: dict) -> dict:
                 fh.write(f"{op.seq}\t{op.phase}\t{op.action}\t{op.xpath}\t{op.element}\n")
         files[tsv.name] = tsv
 
-        cli = out_dir / f"{stem}.cli"
+        cli = target(f"{stem}.cli")
         lines = [
             f"# {title}",
             f"# Gerado pelo run {meta['run_id']} a partir do plano {meta['plan_run']}.",
             "# Interface: PAN-OS CLI do Panorama, modo de configuração (entrar com: configure).",
-            f"# ATENÇÃO: CLI NÃO VALIDADA PARA PANORAMA {meta['panos']}. As linhas correspondem à",
-            f"# hierarquia de Panorama {meta['cli_other_versions'] or '-'} do PAN-OS CLI Quick Start; o guia não",
-            f"# traz a hierarquia de Panorama {meta['cli_version']} (cli-syntax-check.csv). Use a XML API (.tsv).",
-            f"# Só use este arquivo após confirmar a sintaxe em um Panorama {meta['cli_version']} de laboratório.",
+            *_cli_header_notice(meta),
             "# Antes de colar: no modo operacional, 'set cli scripting-mode on' (o guia limita a colagem",
             "# sem scripting mode a ~20 linhas). Cole em blocos e confira a saída de cada bloco.",
             "# 'delete' pela CLI NÃO verifica dependências (guia 11.1, Modify the Configuration):",
@@ -411,23 +464,127 @@ def write_command_files(out_dir, api_ops, inv_types, meta: dict) -> dict:
 
     columns = ("seq", "phase", "file", "operation", "interface", "context", "target", "command",
                "purpose", "expected_result", "validation", "risk")
-    idx = out_dir / "commands-index.csv"
+    idx = target("commands-index.csv")
     with open(idx, "w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=columns)
         writer.writeheader()
         writer.writerows(index)
     files[idx.name] = idx
 
-    runner = out_dir / "run-xmlapi.sh"
+    runner = target("run-xmlapi.sh")
     _write_lf(runner, RUNNER)
     runner.chmod(0o750)
     files[runner.name] = runner
 
     for name, text in documents(meta, {k: len(v) for k, v in groups.items()}).items():
-        path = out_dir / name
+        path = target(name)
         _write_lf(path, text)
         files[name] = path
     return files
+
+
+CONFIG_ACTIONS = frozenset({"set", "edit", "delete"})
+COMMIT_VERBS = ("commit", "push")
+
+
+def commit_or_push_lines(files: dict) -> list:
+    """Linhas executáveis que fariam commit ou push (devem ser nenhuma).
+
+    .tsv: a ação tem de ser set, edit ou delete (o run-xmlapi.sh fixa type=config).
+    .cli: nenhum comando pode começar por commit (inclui commit-all, o push do Panorama) ou push.
+    """
+    bad = []
+    for name, path in files.items():
+        if not name.endswith((".cli", ".tsv")):
+            continue
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        if name.endswith(".tsv"):
+            bad += [f"{name}: {line}" for line in lines[1:]
+                    if (line.split("\t") + ["", "", ""])[2] not in CONFIG_ACTIONS]
+        else:
+            bad += [f"{name}: {line}" for line in lines
+                    if line.strip() and not line.lstrip().startswith("#")
+                    and line.split()[0].lower().startswith(COMMIT_VERBS)]
+    return bad
+
+
+APPROVAL_FILE, REJECTION_FILE = "APROVADO", "REPROVADO.txt"
+
+
+def _stage_lf(path: Path, text: str) -> Path:
+    """Grava o conteúdo num temporário exclusivo ao lado do destino (é aqui que falta de espaço
+    aparece); a publicação depois é só um os.replace."""
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(temporary, "x", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    except BaseException:
+        discard_staged(temporary)
+        raise
+    return temporary
+
+
+def discard_staged(temporary) -> None:
+    if temporary is not None and os.path.lexists(temporary):
+        os.unlink(temporary)
+
+
+def _replace_lf(path: Path, text: str) -> None:
+    """Publica o arquivo por substituição atômica no mesmo diretório.
+
+    os.replace troca a entrada do diretório: um link simbólico ou físico plantado com esse nome
+    é substituído, nunca seguido (o destino do link, por exemplo o backup, não é tocado).
+    """
+    temporary = _stage_lf(path, text)
+    try:
+        os.replace(temporary, path)
+    finally:
+        discard_staged(temporary)
+
+
+def approval_text(files: dict, run_id: str) -> str:
+    """Conteúdo do APROVADO: sha256 de cada .tsv, no formato do sha256sum."""
+    from panorama_cleanup.run_context import sha256_file
+
+    lines = [f"# Geração {run_id} aprovada em todas as verificações bloqueantes.",
+             "# O run-xmlapi.sh só envia um .tsv cujo sha256 conste abaixo."]
+    lines += [f"{sha256_file(p)}  {name}" for name, p in sorted(files.items())
+              if name.endswith(".tsv")]
+    return "\n".join(lines) + "\n"
+
+
+def stage_approval(path: Path, text: str) -> Path:
+    """Prepara o APROVADO num temporário, antes de o manifest ser gravado."""
+    return _stage_lf(path, text)
+
+
+def publish_approval(staged: Path, path: Path) -> Path:
+    """Publica o marcador exigido pelo run-xmlapi.sh: última operação de uma geração aprovada.
+
+    Só ocorre quando as verificações bloqueantes passaram e relatórios e manifest já foram
+    gravados. Formato das linhas de dados igual ao do sha256sum, conferido linha a linha pelo script.
+    """
+    os.replace(staged, path)
+    return path
+
+
+def write_rejection(out_dir, run_id: str, reasons: list) -> Path | None:
+    """Marca uma geração reprovada; o run-xmlapi.sh recusa executar quando ele existe.
+
+    Grava mesmo sobre um diretório parcial (falha no meio da geração). Não passa pela
+    guarda de sobrescrita: é o aviso de reprovação e não pode deixar de ser gravado.
+    """
+    if out_dir is None or not Path(out_dir).is_dir():
+        return None
+    path = Path(out_dir) / REJECTION_FILE
+    approval = Path(out_dir) / APPROVAL_FILE
+    if os.path.lexists(approval):
+        approval.unlink()
+    text = (f"GERAÇÃO {run_id} NÃO APROVADA. NÃO EXECUTE NENHUM ARQUIVO DESTE DIRETÓRIO.\n"
+            "O run-xmlapi.sh recusa a execução enquanto este arquivo existir.\n\n"
+            "Verificações que falharam:\n" + "".join(f"- {r}\n" for r in reasons))
+    _replace_lf(path, text)
+    return path
 
 
 def _validation(op: ApiOp) -> str:
@@ -444,23 +601,59 @@ RUNNER = r'''#!/usr/bin/env bash
 #       Sem CONFIRM_EXECUTE=yes apenas lista o que seria enviado (nada é enviado).
 # TLS:  PANORAMA_CA_CERT=<arquivo.pem> para validar o certificado do Panorama.
 #       PANORAMA_INSECURE=yes desativa a validação (curl -k); use só em laboratório.
+# Aprovação: só envia se o diretório do .tsv tiver o APROVADO gravado pela ferramenta, com o
+#       sha256 deste .tsv, e não tiver REPROVADO.txt (geração que falhou nas verificações).
+# Chave: vai num arquivo temporário (-H @arquivo; curl 7.55+), nunca nos argumentos do curl (ps).
 set -euo pipefail
 
 [ $# -eq 1 ] || { echo "uso: $0 <arquivo.tsv>" >&2; exit 2; }
 FILE=$1
 [ -f "$FILE" ] || { echo "arquivo não encontrado: $FILE" >&2; exit 2; }
+DIR=$(cd "$(dirname "$FILE")" && pwd)
+NAME=$(basename "$FILE")
 TOTAL=$(($(wc -l < "$FILE") - 1))
+
+if [ -e "$DIR/REPROVADO.txt" ]; then
+  echo "RECUSADO: a geração destes comandos NÃO foi aprovada ($DIR/REPROVADO.txt)." >&2
+  echo "Nada foi enviado. Corrija a causa e gere os comandos de novo." >&2
+  exit 3
+fi
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  else return 1; fi
+}
+APPROVED=no
+if [ -f "$DIR/APROVADO" ]; then
+  SUM=$(sha256_of "$FILE") || { echo "sem sha256sum/shasum para conferir $NAME" >&2; exit 3; }
+  if grep -qxF "$SUM  $NAME" "$DIR/APROVADO"; then APPROVED=yes; fi
+fi
 
 if [ "${CONFIRM_EXECUTE:-}" != "yes" ]; then
   echo "Conferência (nada será enviado): $FILE com $TOTAL operações"
   tail -n +2 "$FILE" | cut -f1-4 | head -n 20
   echo "..."
+  if [ "$APPROVED" = yes ]; then
+    echo "Aprovação: $NAME confere com o APROVADO da geração."
+  else
+    echo "AVISO: $NAME não confere com o APROVADO da geração; a execução será recusada." >&2
+  fi
   echo "Para executar: CONFIRM_EXECUTE=yes PANORAMA_HOST=... PANORAMA_API_KEY=... $0 $FILE"
   exit 0
 fi
 
+if [ "$APPROVED" != yes ]; then
+  echo "RECUSADO: $NAME sem aprovação válida (APROVADO ausente ou sha256 diferente)." >&2
+  echo "Nada foi enviado. Use somente arquivos de uma geração aprovada e sem alteração." >&2
+  exit 3
+fi
 : "${PANORAMA_HOST:?defina PANORAMA_HOST}"
 : "${PANORAMA_API_KEY:?defina PANORAMA_API_KEY}"
+HDR=$(umask 077; mktemp)
+trap 'rm -f "$HDR"' EXIT
+printf 'X-PAN-KEY: %s\n' "$PANORAMA_API_KEY" > "$HDR"
+HDR_ARG=$HDR
+if command -v cygpath >/dev/null 2>&1; then HDR_ARG=$(cygpath -w "$HDR"); fi
 TLS=()
 if [ -n "${PANORAMA_CA_CERT:-}" ]; then
   TLS=(--cacert "$PANORAMA_CA_CERT")
@@ -477,7 +670,7 @@ while IFS=$'\t' read -r seq phase action xpath element; do
     args+=(--data-urlencode "element=$element")
   fi
   resp=$(curl -sS ${TLS[@]+"${TLS[@]}"} -X POST "https://${PANORAMA_HOST}/api/" \
-           -H "X-PAN-KEY: ${PANORAMA_API_KEY}" "${args[@]}") || {
+           -H "@$HDR_ARG" "${args[@]}") || {
     echo "FALHA de comunicação no seq $seq. Execução interrompida; nada foi commitado." >&2
     exit 1
   }
@@ -493,6 +686,32 @@ done < <(tail -n +2 "$FILE")
 
 echo "Concluído: $DONE de $TOTAL operações de $FILE. Log: $LOG. Nenhum commit foi feito."
 '''
+
+
+def hierarchy_note(dg_parents) -> str:
+    """Texto sobre a hierarquia dos DGs para o roteiro de push, calculado do backup.
+
+    dg_parents: lista de (DG, pai) com pai "shared", outro DG ou "unknown".
+    """
+    from panorama_cleanup.xml_reader import SHARED, UNKNOWN
+
+    if not dg_parents:
+        return ("   Hierarquia dos DGs não informada nesta geração: confira no Panorama quais DGs têm\n"
+                "   DGs filhos e informe cada DG filho explicitamente no push.")
+    nested = [(dg, parent) for dg, parent in dg_parents if parent not in (SHARED, UNKNOWN)]
+    unknown = [dg for dg, parent in dg_parents if parent == UNKNOWN]
+    lines = []
+    if not nested and not unknown:
+        lines.append("   Neste backup todos os DGs são filhos diretos de Shared.")
+    if nested:
+        lines.append("   Neste backup há DGs aninhados; o push para o DG pai não inclui os firewalls dos")
+        lines.append("   DGs filhos. Informe cada DG explicitamente:")
+        lines += [f"   - `{dg}` (filho de `{parent}`)" for dg, parent in nested]
+    if unknown:
+        lines.append("   Hierarquia DESCONHECIDA no backup (sem readonly/parent-dg confiável) para: "
+                     + ", ".join(f"`{dg}`" for dg in unknown)
+                     + ". Confira a hierarquia no Panorama antes do push.")
+    return "\n".join(lines)
 
 
 def documents(meta: dict, counts: dict) -> dict:
@@ -529,7 +748,31 @@ Origem, rastreável por sha256:
 **Nada aqui foi executado.** Os arquivos alteram apenas o candidate config; commit e push estão
 documentados em `60-commit-e-push.md` e exigem aprovação.
 
-## Ordem de execução
+**Aprovação da geração.** Este roteiro é gravado antes das verificações finais. Use os arquivos
+somente se o diretório tiver o arquivo `APROVADO` (gravado só quando todas as verificações
+bloqueantes passaram, com o sha256 de cada `.tsv`). Se existir `REPROVADO.txt`, a geração falhou:
+não execute nada. O `run-xmlapi.sh` confere isso sozinho e recusa enviar um `.tsv` sem aprovação
+ou alterado depois da geração. Os `.cli` não têm essa trava: confira o `APROVADO` antes de colar.
+
+## Implantação em produção: importação do XML final (condicionada a ensaio no laboratório)
+
+O arquivo implantado é o XML final `{meta['final_name']}` (sha256 `{meta['final_sha']}`), gerado e
+provado pela ferramenta. **Caminho ainda não homologado:** a carga parcial do XML final nunca foi
+executada num Panorama. **Nenhuma implantação em produção antes do ensaio aprovado no laboratório**
+(UUIDs das regras, IDs do `readonly`, forma do `from-xpath`). A XML API é o único caminho homologado. Roteiro completo em `70-importacao-xml-final.md`; em resumo:
+
+1. `01-precheck.md` logo antes da janela, inclusive a pré-verificação estrita da importação
+   (`compare --import-precheck` = IDÊNTICO).
+2. Etapa 8 (`validate`) **APROVADO** para este XML final e conferência do arquivo com
+   `{meta['final_name']}.sha256` (gravado pela Etapa 6 ao lado do XML).
+3. `02-backup.cli`.
+4. Importar o arquivo e carregar **só** os contêineres alterados (`load config partial`), sem commit.
+5. Preview Changes e Validate Changes; exportar o candidate e rodar `validate --exported`.
+   **Só com APROVADO** seguir. Se reprovar (inclusive por UUID de regra alterado), descartar o
+   candidate (Revert Changes): nada chegou aos firewalls.
+6. `80-testes-de-politica.cli` (linha de base) e `60-commit-e-push.md`, executados pelo operador.
+
+## Ordem de execução pela XML API (alternativa, por exemplo no laboratório)
 
 | Passo | Arquivo | Operações | Interface |
 |---|---|---|---|
@@ -552,28 +795,28 @@ antes de depender desse comando, que o revert parcial também as desfaz.
 O detalhe de cada comando (sintaxe, contexto, finalidade, resultado esperado, validação e risco)
 está em `commands-index.csv`.
 
-## Por que a XML API é a forma recomendada
+## Importação × XML API
 
+- **Importação (caminho principal em produção):** dispensa acesso à API no Panorama de produção.
+  Substitui contêineres inteiros: qualquer alteração feita no Panorama depois do backup nesses
+  contêineres é perdida (por isso o `01-precheck.md` é obrigatório). No laboratório, a carga
+  parcial de um backup gerou UUIDs novos para todas as regras; não se sabe se o mesmo ocorre ao
+  carregar o XML final no mesmo Panorama. O `validate --exported` confere os UUIDs antes do commit.
+- **XML API:** altera só o necessário, operação por operação, e foi homologada no laboratório.
 - Os XPaths e os elementos vêm literalmente do XML validado. Aplicados em sequência sobre o
   backup, reproduzem exatamente o XML final; isso foi verificado por simulação neste run.
 - A atualização de referências usa `action=edit` sobre a lista de membros do campo, o que
   preserva a ordem dos membros. Na CLI, a mesma operação exige apagar e recriar a lista.
 - {meta['cli_missing']} operação(ões) não têm forma segura na CLI (valor com caractere fora do
-  ASCII). Elas aparecem como comentário no `.cli` e devem ser feitas pela XML API.
-- A seção `readonly` (IDs internos) é mantida pelo próprio Panorama quando as alterações são
-  feitas por API ou CLI. Por isso não se recomenda importar o XML final inteiro.
+  ASCII, aspas, colchetes, barra invertida ou caractere de controle). Elas aparecem como comentário no `.cli` e devem ser feitas pela XML API.
+- A seção `readonly` (IDs internos) é mantida pelo próprio Panorama. Por isso a importação carrega
+  só os contêineres alterados (`load config partial`), nunca o XML final inteiro.
 
 ## Sintaxe e fontes
 
 - **XML API** (ações set, edit, delete; `type=config`): [Request Types and Actions]({s['xmlapi_actions']}),
   [Configuration (API)]({s['xmlapi_config']}), [Autenticação com X-PAN-KEY]({s['xmlapi_auth']}).
-- **CLI — não validada para Panorama {meta['cli_version']}**: das {meta['cli_checked']} linhas,
-  {meta['cli_in_target']} constam na hierarquia {meta['cli_version']} do {s['cli_guide']} e
-  {meta['cli_other']} constam apenas na hierarquia de Panorama {meta['cli_other_versions'] or '-'}.
-  A seção {meta['cli_version']} desse guia é a hierarquia de firewall e não inclui `device-group`
-  nem os objetos de Shared do Panorama. Detalhe em `cli-syntax-check.csv`. Pela regra do projeto,
-  comandos de outra versão não são presumidos válidos: a CLI só pode ser usada depois de
-  confirmada em um Panorama {meta['cli_version']} de laboratório (ver `50-validacao.md`). O guia
+{_cli_sources_text(meta, s)} O guia
   também documenta `set cli config-output-format set`, `set cli scripting-mode on` (necessário para
   colar mais de ~20 linhas) e avisa que `delete` pela CLI não verifica dependências.
 - **Por isso a forma de implantação é a XML API**: as ações são genéricas da API e os XPaths e
@@ -588,6 +831,8 @@ está em `commands-index.csv`.
 
 O plano foi provado sobre o backup `{backup}` (sha256 `{meta['input_sha']}`). A execução só é válida
 se o Panorama estiver exatamente nesse estado.
+
+**Bloqueio de configuração obrigatório:** antes da exportação usada na pré-verificação, combine com a equipe um bloqueio de configuração; nenhum outro administrador ou integração altera o Panorama até a decisão de commit (ou o descarte do candidate). Uma alteração feita nesse intervalo seria sobrescrita sem que a pré-verificação a visse.
 
 1. Na interface web, abra **Commit > Preview Changes** e confirme que **não há alterações pendentes**
    no candidate config. Se houver, pare.
@@ -607,7 +852,20 @@ panorama-cleanup --workdir W plan      --input W/input/<exportado>.xml --analysi
 4. Compare o `plan.json` gerado com o do plano aprovado `{meta['plan_run']}`: a lista `operations`
    deve ser **idêntica**. Se o sha256 do arquivo exportado for igual a `{meta['input_sha']}`, o estado
    é o mesmo. Se for diferente e o plano mudar, **não execute**: os comandos precisam ser regenerados.
-5. Confirme que as exclusões da fase 4 não são usadas fora do Panorama (configuração local dos
+5. **Para a importação (obrigatório):** o passo 4 não basta, porque o plano só contém operações
+   de objeto e referência. Uma regra alterada depois do backup (ação, zona, perfil) não muda o plano,
+   mas a carga substituiria o contêiner e apagaria essa alteração. Rode a pré-verificação estrita,
+   que compara cada contêiner a substituir entre o backup e o arquivo exportado agora:
+
+```sh
+panorama-cleanup --workdir W compare --input <backup original {backup}> --modified W/input/<exportado>.xml \
+  --exported --import-precheck W/output/reports/{meta['run_id']}
+```
+
+   Resultado exigido: `PRÉ-VERIFICAÇÃO DA IMPORTAÇÃO: IDÊNTICO` (código de saída 0). Com `DIFERENTE`,
+   **não importe**: a lista dos contêineres que mudaram está em `import-precheck.csv`; gere tudo de
+   novo a partir do arquivo exportado agora.
+6. Confirme que as exclusões da fase 4 não são usadas fora do Panorama (configuração local dos
    firewalls, scripts, integrações). A lista está em `40-fase4-excluir-nao-utilizados.cli`.
 """
     backup_cli = f"""# 1. Backup antes de qualquer alteração
@@ -655,8 +913,7 @@ type=commit&action=all&cmd=<commit-all><shared-policy><validate-only>yes</valida
    `not connected` e a validação não conclui nada.
    O resultado de cada validação é acompanhado por `type=op&cmd=<show><jobs><id>JOB</id></jobs></show>`
    ([Commit]({s['xmlapi_commit']})).
-4. Validação de sintaxe da CLI (obrigatória antes de usar qualquer `.cli`): o guia não traz a
-   hierarquia de Panorama {meta['cli_version']} (`cli-syntax-check.csv`). Carregue o XML final em um
+4. Validação de sintaxe da CLI ({_cli_validation_need(meta)}): {_cli_validation_reason(meta)} Carregue o XML final em um
    Panorama {meta['panos']} de laboratório, rode `set cli config-output-format set` (modo
    operacional) e `show` em modo configure, e compare as linhas exibidas com as dos arquivos `.cli`.
 5. Exporte o candidate config e rode a Etapa 8 (VALIDATE) da ferramenta comparando-o ao XML final
@@ -678,37 +935,111 @@ type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name=
 
    DGs afetados: {dgs}. As alterações em Shared atingem todos os DGs, inclusive os sem objetos locais.
    A documentação avisa que a XML API faz push só para firewalls ligados diretamente ao DG informado.
-   Neste backup todos os DGs são filhos diretos de Shared.
+{hierarchy_note(meta.get("dg_parents"))}
 3. Após cada push, no firewall: `show config pushed-shared-policy` ([CLI Cheat Sheet]({s['cli_output']})),
    e conferir regras e objetos afetados (Etapa 9).
 """
-    load_partial = f"""# Alternativa: importação controlada (load config partial)
+    load_partial = f"""# Implantação em produção: importação do XML final
 
-Documentado em [Load a Partial Configuration]({s['load_partial']}). Substitui contêineres inteiros a
-partir do XML final validado. Use **somente** se a pré-verificação confirmar que o Panorama está
-exatamente no estado do backup, porque qualquer alteração feita depois do backup nesses contêineres
-seria sobrescrita.
+> **NÃO HOMOLOGADO EM EQUIPAMENTO. NÃO USE EM PRODUÇÃO ANTES DO ENSAIO APROVADO NO LABORATÓRIO.**
+> O ensaio precisa confirmar: UUIDs das regras mantidos, IDs do `readonly` atribuídos aos grupos novos
+> e órfãos removidos (D23), e a forma do `from-xpath` pela CLI. Depois do ensaio, todos os passos de
+> validação abaixo continuam obrigatórios.
 
-1. Importar o XML final para o Panorama ([Secure Copy]({s['scp']})):
+**Use este roteiro só se a pasta `cli/{meta['run_id']}` tiver o arquivo `APROVADO` e não tiver
+`REPROVADO.txt`.** Este documento é gravado antes das verificações finais da geração.
+
+O arquivo implantado é o XML final `{meta['final_name']}`, sha256 `{meta['final_sha']}`
+(run `{meta['cleanup_run']}`). Ele substitui, no candidate config, só os contêineres alterados,
+pelo comando documentado em [Load a Partial Configuration]({s['load_partial']}). Nada aqui faz
+commit ou push: isso é feito pelo operador, depois das validações, conforme `60-commit-e-push.md`.
+
+## 1. Antes da janela
+
+**Bloqueio de configuração obrigatório:** antes da exportação usada na pré-verificação, combine com a equipe um bloqueio de configuração; nenhum outro administrador ou integração altera o Panorama até a decisão de commit (ou o descarte do candidate). Uma alteração feita nesse intervalo seria sobrescrita sem que a pré-verificação a visse.
+
+1. A Etapa 8 (`validate`) da ferramenta deu **APROVADO** para este XML final.
+2. `01-precheck.md` executado **logo antes** da janela, **inclusive o passo 5**
+   (`compare --import-precheck` com resultado IDÊNTICO). Qualquer alteração feita depois do backup
+   nos contêineres abaixo seria apagada pela carga.
+3. Integridade do arquivo, na pasta do XML final (o `.sha256` é gravado pela Etapa 6 só quando ela
+   aprova o XML):
+   - macOS: `shasum -a 256 -c {meta['final_name']}.sha256`
+   - Linux / Git Bash: `sha256sum -c {meta['final_name']}.sha256`
+   - Windows (PowerShell): `(Get-FileHash {meta['final_name']} -Algorithm SHA256).Hash` deve ser
+     `{meta['final_sha']}` (comparação sem diferença de maiúsculas).
+   Resultado esperado: `OK`. Qualquer diferença: **pare**; o arquivo não é o validado.
+   O `.sha256` ao lado do arquivo detecta corrupção, não troca: confira também que o sha256 do
+   arquivo é exatamente `{meta['final_sha']}`, o deste documento e do manifest da Etapa 6.
+4. Backup: `02-backup.cli`.
+
+## 2. Importar e carregar (sem commit)
+
+1. Importar o arquivo para o Panorama: interface web, Panorama > Setup > Operations >
+   **Import named Panorama configuration snapshot**, ou ([Secure Copy]({s['scp']})):
    `scp import configuration from <usuario>@<host>:<caminho>/{meta['final_name']}`
-2. Em modo configure, para cada contêiner alterado (lista abaixo):
+2. **Não** use Load named configuration snapshot com o arquivo inteiro: ele substituiria toda a
+   configuração (gerência, templates, `readonly`), muito além do que a limpeza alterou.
+3. Em modo configure, para cada contêiner da lista abaixo, **primeiro os de `shared`, depois os de
+   `devices`**:
    `load config partial mode replace from-xpath <from> to-xpath <to> from {meta['final_name']}`
    (from-xpath começa em `shared` ou `devices`; to-xpath começa em `/config`).
-3. Validar e seguir `50-validacao.md`; commit apenas após aprovação.
+   A forma do `from-xpath` com `[@name='…']` pela CLI não foi ensaiada; se o Panorama recusar o
+   comando, pare (não edite o XML) e registre a mensagem.
+   No laboratório, a carga seção a seção emitiu avisos "Discarding" na validação intermediária
+   (regras referindo objetos ainda não carregados); o estado final ficou correto depois de carregar
+   todas as seções. Carregue a lista inteira antes de validar.
 
 Contêineres alterados (from-xpath | to-xpath):
 
-""" + "\n".join(f"- `{c[len('/config/'):]}` | `{c}`" for c in meta["containers"]) + """
+""" + "\n".join(f"- `{c[len('/config/'):]}` | `{c}`" for c in import_containers(meta["containers"])) + f"""
 
-Riscos: substituição integral dos contêineres (inclusive rulebases dos DGs com referências
-atualizadas); `readonly` não é tocado por este comando. Por isso a forma recomendada continua
-sendo a XML API operação a operação.
+## 3. Validar antes de qualquer commit
+
+1. Commit > **Preview Changes** / **Change Summary**: só objetos e referências. **Qualquer**
+   diferença em regra além da troca de membros prevista (ação, zona, perfil, regra criada, removida
+   ou reordenada) é No-go: descarte o candidate.
+2. **Validate Changes** e **Validate Device Group Push** (detalhes em `50-validacao.md`).
+3. Exportar o candidate (Panorama > Setup > Operations > **Save named Panorama configuration
+   snapshot** e depois **Export named Panorama configuration snapshot**) e rodar
+   `validate --exported` da ferramenta contra o XML final (sha256 `{meta['final_sha']}`).
+4. **Só com APROVADO** seguir para `80-testes-de-politica.cli` (linha de base) e `60-commit-e-push.md`.
+   Com NÃO APROVADO, inclusive por UUID de regra diferente, descarte o candidate
+   (Config > **Revert Changes**): nada foi commitado nem enviado aos firewalls.
+
+## Riscos
+
+- Substituição integral dos contêineres listados (inclusive rulebases dos DGs com referências
+  atualizadas): alterações posteriores ao backup nesses contêineres são perdidas (item 1.2).
+- UUID das regras: no laboratório, a carga parcial de um backup gerou UUIDs novos para todas as
+  regras. A documentação do PAN-OS 11.1 ([Track Rules Within a Rulebase](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/policy/enumeration-of-rules-within-a-rulebase)) diz que o
+  Panorama considera iguais as regras com mesmo nome, rulebase e Device Group ao carregar uma
+  configuração, e que na carga de snapshot nomeado pela interface web a opção **Retain Rule UUIDs**
+  mantém os UUIDs. O comportamento do `load config partial` pela CLI não está documentado. O
+  `validate --exported` acusa UUID diferente antes do commit (item 3.3).
+- `readonly` não é tocado pela carga parcial. Ele guarda IDs internos por address-group: grupos novos
+  ficam sem ID e os dos grupos excluídos ficam órfãos no XML final (D23). O `validate --exported`
+  ignora o `readonly`, então só o ensaio no laboratório (Validate Changes, commit e nova exportação)
+  mostra se o Panorama ajusta esses IDs sozinho.
+- Alternativa que altera só o necessário, operação por operação: XML API (`run-xmlapi.sh`), ver
+  `00-LEIA-ME.md`.
 """
     return {
         "00-LEIA-ME.md": readme, "01-precheck.md": precheck, "02-backup.cli": backup_cli,
         "50-validacao.md": validation, "60-commit-e-push.md": commit,
-        "70-alternativa-load-config-partial.md": load_partial,
+        "70-importacao-xml-final.md": load_partial,
     }
+
+
+def import_containers(containers) -> list:
+    """Contêineres para o load config partial: sem os contidos em outro da lista, shared primeiro.
+
+    Carregar um contêiner substitui tudo abaixo dele; repetir um descendente seria redundante.
+    Shared vem antes dos Device Groups, cujas regras referenciam objetos de Shared.
+    """
+    kept = [c for c in containers
+            if not any(c != other and c.startswith(other + "/") for other in containers)]
+    return sorted(kept, key=lambda c: not c.startswith("/config/shared"))
 
 
 def changed_containers(api_ops) -> list:

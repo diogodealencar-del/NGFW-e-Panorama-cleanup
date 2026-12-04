@@ -1,12 +1,14 @@
-"""Ponto de entrada: os cinco modos independentes (CLAUDE.md §10).
+"""Ponto de entrada: os modos independentes (CLAUDE.md §10): inventory, analyze, plan,
+apply, validate e compare (somente leitura, fora da sequência).
 
-Nenhum modo encadeia o seguinte. Modos ainda não implementados encerram com
-EXIT_NOT_IMPLEMENTED sem gravar nada.
+Nenhum modo encadeia o seguinte. Todos estão implementados; EXIT_NOT_IMPLEMENTED fica como
+salvaguarda para um modo declarado sem implementação (encerra sem gravar nada).
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import os
 import sys
@@ -92,6 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
                 "--exported", action="store_true",
                 help="o XML modificado foi exportado do Panorama: ignora /config/readonly e, se "
                      "ausente no original, /config/predefined")
+            mode_parser.add_argument(
+                "--import-precheck", type=Path, metavar="RUN_COMMANDS",
+                help="pré-verificação da importação: todo contêiner que o load config partial "
+                     "substituirá (lista do run plan --stage commands) tem de estar idêntico entre "
+                     "o backup (--input) e a exportação atual da produção (--modified)")
         if mode == "validate":
             mode_parser.add_argument("--modified", type=Path, required=True,
                                      help="XML final a validar")
@@ -182,7 +189,8 @@ def _dispatch(args, settings) -> int:
     if args.mode == "analyze":
         return run_analyze(args.input, args.inventory, settings)
     if args.mode == "compare":
-        return run_compare(args.input, args.modified, settings, args.exported)
+        return run_compare(args.input, args.modified, settings, args.exported,
+                           args.import_precheck)
     if args.mode == "validate":
         return run_validate(args.input, args.modified, args.plan, args.convert_run,
                             args.cleanup_run, settings, args.exported)
@@ -255,6 +263,25 @@ def run_inventory(input_path: Path, settings: Settings) -> int:
     return EXIT_OK
 
 
+def _manifest_fields(func):
+    """Manifest ou CSV de run anterior sem um campo esperado vira AnalysisError (rastreável).
+
+    Sem isso, um manifest editado ou truncado gerava KeyError/TypeError e um traceback, sem
+    manifest de erro do run atual.
+    """
+    import functools
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise AnalysisError(f"Run informado com manifest ou relatório malformado "
+                                f"({func.__name__}): campo ausente ou inválido: {exc!r}") from exc
+    return wrapper
+
+
+@_manifest_fields
 def check_inventory_run(inventory_dir: Path, ctx, inv) -> str:
     """Confirma que o run INVENTORY corresponde ao mesmo backup e ao mesmo inventário."""
     import csv
@@ -310,6 +337,7 @@ def run_analyze(input_path: Path, inventory_dir: Path, settings: Settings) -> in
     return EXIT_OK
 
 
+@_manifest_fields
 def check_analysis_run(analysis_dir: Path, ctx, an) -> str:
     """Confirma que o run ANALYZE corresponde ao mesmo backup e à mesma classificação."""
     import csv
@@ -368,6 +396,7 @@ def run_plan(input_path: Path, analysis_dir: Path, settings: Settings) -> int:
     return EXIT_OK
 
 
+@_manifest_fields
 def load_approved_plan(plan_dir: Path, ctx, lp) -> tuple:
     """Plano aprovado: manifest íntegro, mesmo backup e idêntico ao recalculado agora."""
     import csv
@@ -414,12 +443,13 @@ def _planned_references_check(plan_dir, result):
 
 def _phase0_check(full_tree, written, lp):
     """Fases 0-3 sobre o original verdadeiro = XML gravado (fases 1-3 sobre a base)."""
+    from panorama_cleanup.inventory import quote
     from panorama_cleanup.policy_comparator import canonical
     from panorama_cleanup.xml_validator import Check
     same = canonical(full_tree.getroot()) == canonical(written.getroot())
     leftovers = [f"{p[2]}:{p[1]}" for p in lp.pairs
-                 if written.xpath(f"/config/devices/entry/device-group/entry[@name='{p[2]}']"
-                                  f"/{p[0]}/entry[@name='{p[1]}']")]
+                 if written.xpath(f"/config/devices/entry/device-group/entry[@name={quote(p[2])}]"
+                                  f"/{p[0]}/entry[@name={quote(p[1])}]")]
     return Check("fase 0 sobre o original verdadeiro produz o mesmo XML; nenhuma cópia local "
                  "remanescente", same and not leftovers,
                  f"{len(lp.pairs)} cópias locais (grupo × DG); idêntico: {same}; "
@@ -497,6 +527,7 @@ def run_apply(input_path: Path, plan_dir: Path, settings: Settings) -> int:
     return EXIT_OK
 
 
+@_manifest_fields
 def load_convert_run(run_dir: Path, ctx, plan_run: str) -> tuple:
     """Run APPLY convert aprovado: mesmo backup, mesmo plano, 11/11 verificações, XML íntegro."""
     import csv
@@ -595,10 +626,23 @@ def run_cleanup(input_path: Path, plan_dir: Path, from_run: Path, settings: Sett
         return EXIT_ERROR
 
     passed = all(c.passed for c in checks)
+    # Conferência do arquivo a importar no Panorama: só existe para XML final aprovado nesta
+    # etapa. Formato do sha256sum/shasum -c ("<sha256>  <arquivo>"), na mesma pasta do XML.
+    sha_file = None
+    if passed:
+        try:
+            sha_file = ensure_writable_target(xml_path.with_name(xml_path.name + ".sha256"),
+                                              settings, ctx.input_path)
+            with open(sha_file, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(f"{xml_sha}  {xml_path.name}\n")
+        except PanoramaCleanupError as exc:
+            log.error("%s", exc)
+            passed = False
     write_manifest(ctx, settings, {
         "status": "ok" if passed else "error", "stage": "cleanup", "plan_run": plan_run,
         "convert_run": convert_run, "converted_xml_sha256": converted_sha,
-        "output_xml": {"path": str(xml_path), "sha256": xml_sha}, "phases_applied": [4],
+        "output_xml": {"path": str(xml_path), "sha256": xml_sha,
+                       "sha256_file": str(sha_file) if sha_file else None}, "phases_applied": [4],
         "candidates": len(candidates), "deleted": len(confirmed), "keep_types": list(keep_types),
         "kept": len(candidates) - len(confirmed),
         "checks_passed": sum(c.passed for c in checks), "checks_total": len(checks),
@@ -611,6 +655,7 @@ def run_cleanup(input_path: Path, plan_dir: Path, from_run: Path, settings: Sett
     return EXIT_OK
 
 
+@_manifest_fields
 def load_cleanup_run(run_dir: Path, ctx, plan_run: str, convert_run: str) -> tuple:
     import csv
     import json
@@ -638,6 +683,29 @@ def load_cleanup_run(run_dir: Path, ctx, plan_run: str, convert_run: str) -> tup
     return manifest["run_id"], xml, manifest["output_xml"]["sha256"], rows
 
 
+def _write_error_manifest(ctx, settings, error, log_file, log) -> None:
+    """Manifest de erro da Etapa 7; se o manifest do run já existir ou não puder ser gravado, só registra."""
+    try:
+        write_manifest(ctx, settings, {"status": "error", "stage": "commands", "error": error,
+                                       "log": str(log_file)})
+    except (OSError, PanoramaCleanupError) as exc:
+        log.error("Manifest de erro não gravado: %s", exc)
+
+
+def _reject_generation(gen, out_dir, staged, ctx, reason, log) -> None:
+    """Descarta o APROVADO preparado e marca a geração; uma falha aqui não esconde o erro original.
+
+    Se o manifest de sucesso já tiver sido gravado, ele não é sobrescrito: sem o APROVADO
+    publicado, o run-xmlapi.sh e a pré-verificação da importação recusam a geração.
+    """
+    for step in (lambda: gen.discard_staged(staged),
+                 lambda: gen.write_rejection(out_dir, ctx.run_id, [reason])):
+        try:
+            step()
+        except OSError as exc:
+            log.error("Falha ao marcar a geração como reprovada: %s", exc)
+
+
 def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> int:
     """PLAN --stage commands: gera comandos CLI/XML API; não executa nada."""
     import subprocess
@@ -649,6 +717,7 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
     log_file = configure_logging(settings, ctx.run_id)
     log = logging.getLogger(LOGGER_NAME)
     log.info("Run %s (commands): entrada %s sha256=%s", ctx.run_id, ctx.input_path, ctx.input_sha256)
+    out_dir = staged = None
     try:
         original = parse_backup(ctx.input_path)
         lp = plan_with_localization(original)
@@ -674,6 +743,10 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
         add("nenhuma regra criada ou removida", not rule_deletes
             and all("/rules/" not in o.xpath for o in api_ops if o.action == "set"),
             f"exclusões em rulebase: {rule_deletes[:3]}")
+        missing = [c for c in gen.import_containers(gen.changed_containers(api_ops))
+                   if not final.xpath(c)]
+        add("importação: todo contêiner a carregar (load config partial) existe no XML final",
+            not missing, f"ausentes: {missing[:3]}")
         tag_edits = [o.xpath for o in api_ops if o.action == "edit"
                      and o.xpath.rsplit("/", 1)[-1] in ("tag", "group-tag")]
         add("nenhuma edição de campo de tag", not tag_edits, f"{tag_edits[:3]}")
@@ -681,6 +754,7 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
         out_dir = settings.cli_dir / ctx.run_id
         from panorama_cleanup.safety import ensure_writable_target
         ensure_writable_target(out_dir / "00-LEIA-ME.md", settings, ctx.input_path)
+        guard = lambda path: ensure_writable_target(path, settings, ctx.input_path)  # noqa: E731
         inv_types = {r.xpath: r.object_type for r in an.inventory.records}
         cli_missing = 0
         for op in api_ops:
@@ -695,6 +769,7 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
             "converted_sha": converted_sha, "final_sha": final_sha,
             "backup_name": ctx.input_path.name, "final_name": final_path.name,
             "device_groups": [dg.name for dg in an.inventory.device_groups],
+            "dg_parents": [(dg.name, dg.parent) for dg in an.inventory.device_groups],
             "containers": gen.changed_containers(api_ops), "cli_missing": cli_missing,
         }
         from panorama_cleanup.cli_reference import check_by_version
@@ -710,8 +785,14 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
             except gen.CommandError:
                 pass
         checked = check_by_version(cli_lines, reference, version) if reference else []
+        vkey = lambda v: tuple(map(int, v.split(".")))
         in_target = sum(1 for _, found, _ in checked if version in found)
-        other = sum(1 for _, found, _ in checked if found and version not in found)
+        # CLAUDE.md §16: referência igual ou superior à do backup permite presumir a
+        # compatibilidade; referência inferior, não.
+        in_newer = sum(1 for _, found, _ in checked
+                       if version not in found and any(vkey(v) > vkey(version) for v in found))
+        other = sum(1 for _, found, _ in checked
+                    if found and version not in found and not any(vkey(v) > vkey(version) for v in found))
         undocumented = [line for line, found, _ in checked if not found]
         from panorama_cleanup.cli_reference import hierarchy_sections, load_section_patterns
         panorama_versions = sorted(
@@ -719,21 +800,29 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
              and load_section_patterns(reference, v).get("device-group")),
             key=lambda v: tuple(map(int, v.split(".")))) if reference else []
         other_versions = panorama_versions
-        meta.update(cli_checked=len(checked), cli_in_target=in_target, cli_other=other,
-                    cli_other_versions=", ".join(other_versions), cli_version=version,
-                    cli_validated=bool(checked) and in_target == len(checked))
+        newer_versions = [v for v in panorama_versions if vkey(v) > vkey(version)]
+        meta.update(cli_checked=len(checked), cli_in_target=in_target, cli_in_newer=in_newer,
+                    cli_other=other, cli_other_versions=", ".join(other_versions),
+                    cli_newer_versions=", ".join(newer_versions), cli_version=version,
+                    cli_validated=bool(checked) and in_target + in_newer == len(checked),
+                    cli_presumed=bool(checked) and in_newer > 0
+                    and in_target + in_newer == len(checked))
         # Verificação com três estados: None = pendente (não bloqueia a XML API).
         add("CLI: nenhuma linha fora de qualquer hierarquia documentada do guia",
             reference is not None and not undocumented,
             f"sem correspondência em nenhuma versão: {len(undocumented)} {undocumented[:3]}")
         pending_detail = (f"{in_target} de {len(checked)} linhas na hierarquia PAN-OS {version} do guia; "
-                          f"{other} somente em hierarquias de outras versões; a hierarquia de Panorama "
-                          f"(device-group) só existe no guia para {', '.join(other_versions) or '-'}. "
-                          f"CLI exige validação em "
-                          f"Panorama {version} de laboratório; usar XML API.")
+                          f"{in_newer} em hierarquia de versão superior ({', '.join(newer_versions) or '-'}), "
+                          f"aceita pelo CLAUDE.md §16 (referência >= backup: compatibilidade presumida, "
+                          f"não testada); {other} somente em versões inferiores. "
+                          + ("Presumida, não testada em Panorama; prefira a XML API."
+                             if meta["cli_validated"] else
+                             f"A hierarquia de Panorama (device-group) só existe no guia para "
+                             f"{', '.join(other_versions) or '-'}. CLI exige validação em Panorama "
+                             f"{version} de laboratório; usar XML API."))
         checks.append((f"CLI validada para PAN-OS {version}",
                        True if meta["cli_validated"] else None, pending_detail))
-        files = gen.write_command_files(out_dir, api_ops, inv_types, meta)
+        files = gen.write_command_files(out_dir, api_ops, inv_types, meta, guard=guard)
         # Roteiro de testes de política para os firewalls (Etapa 9).
         import json as _json
         from panorama_cleanup.policy_tests import build_tests, check_ops_lines, load_ops_patterns
@@ -750,7 +839,7 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
         renamed_rules = {x for x, _, _ in applied_renames}
         tested = {(t.rulebase, t.rule) for t in tests if t.reason == "referência renomeada"}
         devices = {dg.name: dg.devices for dg in an.inventory.device_groups}
-        test_file = out_dir / "80-testes-de-politica.cli"
+        test_file = guard(out_dir / "80-testes-de-politica.cli")
         lines = [
             "# Testes de política (CLI do FIREWALL, modo operacional). NÃO alteram configuração.",
             f"# Sintaxe conferida na hierarquia operacional PAN-OS {version} do PAN-OS CLI Quick Start.",
@@ -766,13 +855,13 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
                 lines.append(f"# {t.rulebase} | {t.rule} | {t.reason}")
                 lines.append(t.command)
             lines.append("")
-        test_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        gen._write_lf(test_file, "\n".join(lines) + "\n")
         files[test_file.name] = test_file
         meta["policy_tests"] = len(tests)
 
         if checked:
             import csv as _csv
-            syntax_csv = out_dir / "cli-syntax-check.csv"
+            syntax_csv = guard(out_dir / "cli-syntax-check.csv")
             with open(syntax_csv, "w", encoding="utf-8", newline="") as fh:
                 writer = _csv.writer(fh)
                 writer.writerow(("line", f"documented_for_{version}", "documented_versions",
@@ -804,9 +893,7 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
                         and f"`{name}`" not in readme_text]
         add("todo arquivo de fase gerado consta da ordem de execução do 00-LEIA-ME.md",
             not not_in_order, f"{not_in_order}")
-        commit_lines = [name for name, path in files.items() if name.endswith((".cli", ".tsv"))
-                        for line in path.read_text(encoding="utf-8").splitlines()
-                        if not line.startswith("#") and "commit" in line.split("\t")[2:3] + line.split()[:1]]
+        commit_lines = gen.commit_or_push_lines(files)
         add("nenhum commit ou push nos arquivos executáveis", not commit_lines, f"{commit_lines[:3]}")
         add("cobertura da CLI", True, f"{len(api_ops) - cli_missing} de {len(api_ops)} operações; "
             f"{cli_missing} só pela XML API")
@@ -814,23 +901,43 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
         for name, ok, detail in checks:
             label = "PENDENTE" if ok is None else ("OK" if ok else "FALHA")
             (log.warning if ok is None else log.info if ok else log.error)("%s %s: %s", label, name, detail)
+        passed = all(ok for _, ok, _ in checks if ok is not None)
+        # Marcador lido pelo run-xmlapi.sh: sem APROVADO (ou com REPROVADO.txt) nada é enviado.
+        # O APROVADO é publicado por último, depois de relatórios, hashes e manifest.
+        approval = None
+        if passed:
+            approval = (guard(out_dir / gen.APPROVAL_FILE), gen.approval_text(files, ctx.run_id))
+            files[gen.APPROVAL_FILE] = approval[0]
+        else:
+            files[gen.REJECTION_FILE] = gen.write_rejection(
+                out_dir, ctx.run_id, [f"{n}: {d}" for n, ok, d in checks if ok is False])
         reports = write_command_reports(checks, files, api_ops, ctx, settings, meta)
+        hashes = report_hashes([p for n, p in files.items() if n != gen.APPROVAL_FILE])
+        if approval:
+            staged = gen.stage_approval(*approval)
+            hashes[gen.APPROVAL_FILE] = sha256_file(staged)
+        write_manifest(ctx, settings, {
+            "status": "ok" if passed else "error", "stage": "commands",
+            "cli_validated_for_version": meta["cli_validated"], "recommended_interface": "produção: importação do XML final (load config partial), condicionada a ensaio aprovado no laboratório; XML API: único caminho homologado", "plan_run": plan_run,
+            "convert_run": convert_run, "cleanup_run": cleanup_run, "commands_dir": str(out_dir),
+            "operations": len(api_ops), "cli_missing": cli_missing,
+            "import_containers": gen.import_containers(gen.changed_containers(api_ops)),
+            "checks_passed": sum(1 for _, ok, _ in checks if ok), "checks_total": len(checks),
+            "checks_pending": sum(1 for _, ok, _ in checks if ok is None), "executed": False, "input_unchanged": True, "log": str(log_file),
+            "outputs": report_hashes(reports), "command_files": hashes,
+        })
+        if approval:
+            gen.publish_approval(staged, approval[0])
     except (PanoramaCleanupError, gen.CommandError) as exc:
         log.error("%s", exc)
-        write_manifest(ctx, settings, {"status": "error", "stage": "commands", "error": str(exc),
-                                       "log": str(log_file)})
+        _reject_generation(gen, out_dir, staged, ctx, f"erro na geração: {exc}", log)
+        _write_error_manifest(ctx, settings, str(exc), log_file, log)
         return EXIT_ERROR
+    except Exception as exc:
+        _reject_generation(gen, out_dir, staged, ctx, f"erro inesperado na geração: {exc!r}", log)
+        _write_error_manifest(ctx, settings, repr(exc), log_file, log)
+        raise
 
-    passed = all(ok for _, ok, _ in checks if ok is not None)
-    write_manifest(ctx, settings, {
-        "status": "ok" if passed else "error", "stage": "commands",
-        "cli_validated_for_version": meta["cli_validated"], "recommended_interface": "Panorama XML API", "plan_run": plan_run,
-        "convert_run": convert_run, "cleanup_run": cleanup_run, "commands_dir": str(out_dir),
-        "operations": len(api_ops), "cli_missing": cli_missing,
-        "checks_passed": sum(1 for _, ok, _ in checks if ok), "checks_total": len(checks),
-        "checks_pending": sum(1 for _, ok, _ in checks if ok is None), "executed": False, "input_unchanged": True, "log": str(log_file),
-        "outputs": report_hashes(reports), "command_files": report_hashes(list(files.values())),
-    })
     if not passed:
         log.error("Geração NÃO APROVADA; os comandos não devem ser utilizados")
         return EXIT_ERROR
@@ -920,8 +1027,85 @@ def run_validate(input_path, modified_path, plan_dir, convert_dir, cleanup_dir, 
     return EXIT_OK if v.result == APPROVED else EXIT_ERROR
 
 
-def run_compare(input_path, modified_path, settings, exported: bool = False) -> int:
-    """COMPARE: relatório detalhado original x modificado, sem plano e somente leitura."""
+@_manifest_fields
+def load_import_containers(run_dir: Path, ctx) -> tuple:
+    """Lista de contêineres do load config partial gravada pelo run plan --stage commands."""
+    import json
+
+    manifest_path = Path(run_dir) / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise AnalysisError(f"Manifest do run de comandos ilegível: {manifest_path}: {exc}")
+    if manifest.get("stage") != "commands" or manifest.get("status") != "ok":
+        raise AnalysisError(f"{manifest_path}: não é um run plan --stage commands aprovado")
+    if manifest["input"]["sha256"] != ctx.input_sha256:
+        raise AnalysisError("O run de comandos foi gerado a partir de outro backup (sha256 diferente)")
+    containers = manifest["import_containers"]
+    if not isinstance(containers, list) or not containers:
+        raise AnalysisError(f"{manifest_path}: sem lista de contêineres de importação")
+    if not all(isinstance(c, str) and c.startswith("/config/") for c in containers) \
+            or len(set(containers)) != len(containers):
+        raise AnalysisError(f"{manifest_path}: lista de contêineres inválida ou repetida")
+    _check_roteiro(Path(run_dir), manifest, containers)
+    return manifest["run_id"], containers
+
+
+def _check_roteiro(run_dir: Path, manifest: dict, containers: list) -> None:
+    """A lista conferida tem de ser a do roteiro de importação de uma geração aprovada."""
+    import re
+
+    run_id = str(manifest["run_id"])
+    commands_dir = Path(manifest["commands_dir"])
+    if not commands_dir.is_dir():  # pasta de trabalho movida: mesma estrutura W/cli/<run>
+        commands_dir = run_dir.resolve().parents[2] / "cli" / run_id
+    if (commands_dir / "REPROVADO.txt").exists():
+        raise AnalysisError(f"{commands_dir}: geração marcada como REPROVADA")
+
+    def generated(name: str) -> bytes:
+        """Lê uma única vez e confere o sha256 registrado no manifest sobre os mesmos bytes."""
+        path = commands_dir / name
+        expected = manifest["command_files"].get(name)
+        if expected is None or path.is_symlink() or not path.is_file():
+            raise AnalysisError(f"{path}: ausente, é um link ou não consta do manifest")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise AnalysisError(f"{path}: diferente do gerado (sha256)")
+        return data
+
+    generated("APROVADO")
+    roteiro = generated("70-importacao-xml-final.md").decode("utf-8").replace("\r\n", "\n")
+    listed = re.findall(r"^- `[^`]+` \| `(/config/[^`]+)`$", roteiro, re.M)
+    if sorted(listed) != sorted(containers):
+        raise AnalysisError("A lista de contêineres do manifest difere da lista do roteiro de "
+                            f"importação ({len(containers)} x {len(listed)})")
+
+
+def import_precheck(original, modified, containers) -> list:
+    """[(contêiner, situação)] com situação 'idêntico', 'DIFERENTE' ou 'AUSENTE …' (C14N)."""
+    from lxml import etree
+
+    from panorama_cleanup.policy_comparator import canonical
+    rows = []
+    for c in containers:
+        try:
+            a, b = original.xpath(c), modified.xpath(c)
+        except etree.XPathError as exc:
+            raise AnalysisError(f"Contêiner de importação com XPath inválido: {c!r}: {exc}")
+        if len(a) != 1 or len(b) != 1:
+            rows.append((c, f"AUSENTE OU AMBÍGUO (backup: {len(a)}, exportação: {len(b)})"))
+        else:
+            rows.append((c, "idêntico" if canonical(a[0]) == canonical(b[0]) else "DIFERENTE"))
+    return rows
+
+
+def run_compare(input_path, modified_path, settings, exported: bool = False,
+                import_run=None) -> int:
+    """COMPARE: relatório detalhado original x modificado, sem plano e somente leitura.
+
+    Com import_run: pré-verificação estrita da importação; encerra com erro se algum contêiner
+    a substituir pelo load config partial diferir entre o backup e a exportação atual.
+    """
     from panorama_cleanup.compare_report import write_compare_reports
     from panorama_cleanup.xml_compare import compare_trees
 
@@ -936,6 +1120,10 @@ def run_compare(input_path, modified_path, settings, exported: bool = False) -> 
         log.info("Modificado %s sha256=%s", modified_path, modified_sha)
         original, modified = parse_backup(ctx.input_path), parse_backup(modified_path)
         cmp = compare_trees(original, modified, exported)
+        precheck, precheck_run = None, None
+        if import_run is not None:
+            precheck_run, containers = load_import_containers(import_run, ctx)
+            precheck = import_precheck(original, modified, containers)
         verify_unchanged(ctx.input_path, ctx.input_sha256)
         verify_unchanged(modified_path, modified_sha)
         meta = {"files": [
@@ -947,6 +1135,16 @@ def run_compare(input_path, modified_path, settings, exported: bool = False) -> 
         for w in cmp.warnings:
             log.warning(w)
         reports = write_compare_reports(cmp, ctx, settings, meta)
+        if precheck is not None:
+            import csv
+            from panorama_cleanup.safety import ensure_writable_target
+            path = ensure_writable_target(reports[0].parent / "import-precheck.csv", settings,
+                                          ctx.input_path)
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                writer = csv.writer(fh)
+                writer.writerow(("container", "status"))
+                writer.writerows(precheck)
+            reports.append(path)
         verify_unchanged(ctx.input_path, ctx.input_sha256)
         verify_unchanged(modified_path, modified_sha)
     except PanoramaCleanupError as exc:
@@ -954,8 +1152,14 @@ def run_compare(input_path, modified_path, settings, exported: bool = False) -> 
         write_manifest(ctx, settings, {"status": "error", "error": str(exc), "log": str(log_file)})
         return EXIT_ERROR
 
+    differing = [c for c, status in (precheck or []) if status != "idêntico"]
+    precheck_ok = precheck is None or not differing
     write_manifest(ctx, settings, {
-        "status": "ok", "verdict": cmp.verdict, "attention": cmp.attention,
+        "status": "ok" if precheck_ok else "error",
+        "import_precheck": None if precheck is None else {
+            "commands_run": precheck_run, "containers": len(precheck),
+            "result": "IDÊNTICO" if precheck_ok else "DIFERENTE", "differing": differing},
+        "verdict": cmp.verdict, "attention": cmp.attention,
         "modified": {"path": str(modified_path), "sha256": modified_sha}, "exported": exported,
         "summary": cmp.summary, "input_unchanged": True, "log": str(log_file),
         "outputs": report_hashes(reports)})
@@ -963,6 +1167,14 @@ def run_compare(input_path, modified_path, settings, exported: bool = False) -> 
     for item in cmp.attention:
         log.warning("Atenção: %s", item)
     log.info("Relatórios em %s", reports[0].parent)
+    if precheck is not None:
+        if not precheck_ok:
+            log.error("PRÉ-VERIFICAÇÃO DA IMPORTAÇÃO: DIFERENTE em %d de %d contêineres a "
+                      "substituir; NÃO importe (a carga apagaria essas alterações). %s",
+                      len(differing), len(precheck), differing[:3])
+            return EXIT_ERROR
+        log.info("PRÉ-VERIFICAÇÃO DA IMPORTAÇÃO: IDÊNTICO (%d contêineres a substituir)",
+                 len(precheck))
     return EXIT_OK
 
 

@@ -1,6 +1,6 @@
 """Caso Filial_B: grupo local sem uso (DELETE_UNUSED) com membro renomeado.
 
-O service 389 local difere do de Shared e vira 389-tcp-389 em Shared. O grupo GRP_TCP_EXEMPLO,
+O service 389 local difere do de Shared e vira 389_DG-FIL em Shared. O grupo GRP_TCP_EXEMPLO,
 sem uso, continua no DG até a fase 4 (que pode ser adiada): seu membro precisa ser
 atualizado na fase 2. Antes da correção, o plano listava a atualização como "cópia criada
 em Shared" sem operação correspondente; a Etapa 5 não a aplicava e passava em todas as
@@ -41,7 +41,7 @@ def test_plan_has_phase2_update_for_unused_group(planned):
     assert len(updates) == 1 and updates[0]["phase"] == 2
     assert [o["name"] for o in ops if o["operation"] == "DELETE_UNUSED"] == ["GRP_TCP_EXEMPLO"]
     (row,) = [r for r in reference_update_rows(an, plan) if r["kind"] == "objeto"]
-    assert (row["source_name"], row["old"], row["new"]) == ("GRP_TCP_EXEMPLO", "389", "389-tcp-389")
+    assert (row["source_name"], row["old"], row["new"]) == ("GRP_TCP_EXEMPLO", "389", "389_DG-FIL")
     assert row["applies_to"] == "objeto local"
 
 
@@ -69,7 +69,7 @@ def test_full_chain_applies_update_and_is_approved(tmp_path):
     assert checks["todas as atualizações de referência do plano aplicadas"] == "OK"
     assert checks["valor efetivo dos grupos remanescentes idêntico em todo DG onde uma regra os usa"] == "OK"
     shared_xml = next((work / "output" / "xml" / convert.name).glob("*.shared.xml")).read_text(encoding="utf-8")
-    assert "<member>389-tcp-389</member>" in shared_xml.split('name="GRP_TCP_EXEMPLO"')[1].split("</entry>")[0]
+    assert "<member>389_DG-FIL</member>" in shared_xml.split('name="GRP_TCP_EXEMPLO"')[1].split("</entry>")[0]
 
     assert main(w + ["apply", "--stage", "cleanup", "--keep-type", "tag", "--input", b,
                      "--plan", str(plan), "--from-run", str(convert)]) == EXIT_OK
