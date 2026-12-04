@@ -26,8 +26,10 @@ def test_counts_match_direct_xpath(backup):
     assert len(inv.device_groups) == len(root.findall(dg_base))
 
     for scope, rel, _, count in inv.reconciliation:
-        base = "shared" if scope == "shared" else f"{dg_base}[@name='{scope}']"
-        assert count == len(root.findall(f"{base}/{rel}/entry")), (scope, rel)
+        # Compara o atributo direto: ElementPath quebra com aspas no nome do DG.
+        bases = [root.find("shared")] if scope == "shared" else [
+            e for e in root.findall(dg_base) if e.get("name") == scope]
+        assert count == sum(len(b.findall(f"{rel}/entry")) for b in bases if b is not None), (scope, rel)
 
     for kind in ("address", "address-group", "service", "service-group", "tag"):
         direct = len(root.findall(f"shared/{kind}/entry")) + len(root.findall(f"{dg_base}/{kind}/entry"))

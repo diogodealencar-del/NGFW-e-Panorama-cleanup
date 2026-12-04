@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from panorama_cleanup.inventory import KNOWN_TYPES
+
 
 
 @dataclass
@@ -79,7 +81,7 @@ def review_candidates(converted_tree, an_converted, operations, planned_values: 
         if c.delete and hits.get(c.name):
             c.text_hits = tuple(hits[c.name][:5])
             c.delete = False
-            c.reason = "nome aparece como texto fora das áreas analisadas"
+            c.reason = "nome aparece como texto ou atributo fora das áreas analisadas"
 
     # Referência de entrada só é aceita se a origem também for removida.
     changed = True
@@ -104,23 +106,51 @@ def review_candidates(converted_tree, an_converted, operations, planned_values: 
     return candidates
 
 
-# Caminhos (por tag) cobertos pela análise de dependências; o resto é varrido por texto.
-MODELED_PATHS = frozenset({"/config/shared", "/config/devices/entry/device-group"})
+# Escopos (Shared e cada Device Group): dentro deles, só os contêineres de objeto e as rulebases
+# são cobertos pela análise de dependências. Todo o resto do escopo é varrido por texto.
+SCOPE_PATHS = frozenset({"/config/shared", "/config/devices/entry/device-group/entry"})
+MODELED_SCOPE_CHILDREN = frozenset(
+    {t for t, _ in KNOWN_TYPES if "/" not in t} | {"profiles", "pre-rulebase", "post-rulebase"})
+# Contêineres modelados um nível abaixo (log-settings/profiles); o resto de log-settings é varrido.
+MODELED_SCOPE_GRANDCHILDREN = {"log-settings": frozenset({"profiles"})}
 
 
 def _text_occurrences(tree, names: set) -> dict:
-    """Ocorrências exatas de nomes como texto fora de Shared e dos Device Groups.
+    """Ocorrências exatas de nomes como texto ou valor de atributo fora das áreas modeladas.
 
-    /config/readonly fica de fora: contém só IDs internos mantidos pelo Panorama.
+    Fora de Shared e dos DGs, tudo é varrido. Dentro deles, só ficam de fora os contêineres de
+    objeto inventariados e as rulebases (cobertos pela análise de dependências); seções como
+    admin-role ou contêineres não reconhecidos são varridas. O atributo name da própria entry do
+    DG não conta. /config/readonly fica de fora: contém só IDs internos mantidos pelo Panorama.
+    Atributos entram como sinal conservador (ex.: <entry name="X"> em template com o mesmo
+    nome do objeto): na dúvida o objeto é mantido; a varredura só pode reduzir exclusões.
     """
     hits = {}
 
-    def walk(el, path):
-        if path in MODELED_PATHS:
-            return
+    def check(el, path):
         text = (el.text or "").strip()
         if text in names:
             hits.setdefault(text, []).append(path)
+        for attr, value in el.attrib.items():
+            value = value.strip()
+            if value in names:
+                hits.setdefault(value, []).append(f"{path}/@{attr}")
+
+    def walk(el, path):
+        if path in SCOPE_PATHS:
+            for child in el:
+                if not isinstance(child.tag, str) or child.tag in MODELED_SCOPE_CHILDREN:
+                    continue
+                skip = MODELED_SCOPE_GRANDCHILDREN.get(child.tag)
+                if skip is None:
+                    walk(child, f"{path}/{child.tag}")
+                    continue
+                check(child, f"{path}/{child.tag}")
+                for grand in child:
+                    if isinstance(grand.tag, str) and grand.tag not in skip:
+                        walk(grand, f"{path}/{child.tag}/{grand.tag}")
+            return
+        check(el, path)
         for child in el:
             if isinstance(child.tag, str):
                 walk(child, f"{path}/{child.tag}")

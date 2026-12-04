@@ -106,6 +106,10 @@ CASES = [
      lambda t: one(t, "/config/shared/address/entry[@name='NAT-TARGET']").append(
          etree.fromstring("<tag><member>PROD</member></tag>")),
      "tags aplicadas aos objetos inalteradas"),
+    ("objeto movido para Shared permanece no Device Group",
+     lambda t: one(t, f"{DG}[@name='DG-RJ']").append(etree.fromstring(
+         "<address><entry name='NAT-TARGET'><ip-netmask>192.0.2.5</ip-netmask></entry></address>")),
+     "nenhum objeto com destino Shared (MOVE, RENAME_MOVE, CONSOLIDATE) permanece em Device Group"),
     ("alterar template",
      lambda t: one(t, "//template/entry[@name='T-RJ']/config").append(etree.Element("x")),
      "configuração não relacionada (templates, Panorama, readonly, DGs) idêntica"),
@@ -164,3 +168,20 @@ def test_strip_exported_predefined_only_when_absent_in_original():
     other = etree.ElementTree(etree.fromstring("<config><shared/><predefined><x/></predefined></config>"))
     assert strip_exported_predefined(with_pre, other) is False
     assert other.getroot().find("predefined") is not None
+
+
+def test_name_lookups_accept_quotes_in_names():
+    """F-12: nomes com aspas simples e duplas não quebram as consultas por nome."""
+    from types import SimpleNamespace
+
+    from lxml import etree
+
+    from panorama_cleanup.cli import _phase0_check
+
+    dg, grp = "DG'X\"Y", "G'1"
+    xml = ("<config><devices><entry name='localhost.localdomain'><device-group>"
+           f"<entry name=\"DG'X&quot;Y\"><address-group><entry name=\"{grp}\"/></address-group>"
+           "</entry></device-group></entry></devices></config>")
+    tree = etree.ElementTree(etree.fromstring(xml))
+    check = _phase0_check(tree, tree, SimpleNamespace(pairs=[("address-group", grp, dg)]))
+    assert not check.passed and repr([f"{dg}:{grp}"]) in check.detail

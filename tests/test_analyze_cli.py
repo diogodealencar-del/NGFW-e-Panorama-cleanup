@@ -92,3 +92,20 @@ def test_inventory_argument_required(setup):
     _, backup, config, _ = setup
     with pytest.raises(SystemExit):
         main(["--config", config, "analyze", "--input", str(backup)])
+
+
+@pytest.mark.parametrize("broken", [
+    lambda m: m.pop("input"),                       # campo ausente -> KeyError
+    lambda m: m.__setitem__("input", None),         # tipo errado  -> TypeError
+    lambda m: m.__setitem__("outputs", []),         # tipo errado  -> AttributeError
+])
+def test_malformed_inventory_manifest_is_reported_not_traceback(setup, broken):
+    """F-07: manifest malformado gera AnalysisError e manifest de erro, sem traceback."""
+    project, backup, config, inventory_dir = setup
+    path = inventory_dir / "manifest.json"
+    m = json.loads(path.read_text())
+    broken(m)
+    path.write_text(json.dumps(m))
+    assert analyze(config, backup, inventory_dir) == EXIT_ERROR
+    err = json.loads((analysis_dir(project, inventory_dir) / "manifest.json").read_text())
+    assert err["status"] == "error" and "malformado" in err["error"]

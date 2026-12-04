@@ -115,9 +115,10 @@ def _structure(original, final, v, ignore_sections=()):
     scopes = [("/config/shared", ro.find("shared"), rf.find("shared"))]
     for name in dgs_o:
         q = quote(name)
+        # .find() usa ElementPath (sem concat()): compara o atributo direto, para qualquer nome.
         scopes.append((f"{base}/device-group/entry[@name={q}]",
-                       do.find(f"device-group/entry[@name='{name}']"),
-                       df.find(f"device-group/entry[@name='{name}']")))
+                       next((e for e in do.findall("device-group/entry") if e.get("name") == name), None),
+                       next((e for e in df.findall("device-group/entry") if e.get("name") == name), None)))
     for prefix, so, sf in scopes:
         if so is None or sf is None:
             continue
@@ -425,7 +426,11 @@ def _centralization(an_o, an_f, auth, v):
                             "reason": reason or "SEM MOTIVO DOCUMENTADO", "xpath": r.xpath})
     v.add("centralização", "todo objeto que permanece em Device Group tem motivo documentado",
           not undocumented, f"{len(v.remaining)} objetos em DGs; sem motivo: {len(undocumented)}")
-    eligible_left = [x for x in v.remaining if x["reason"] == ""]
+    # Objeto que o plano mandou para Shared (MOVE, RENAME_MOVE ou CONSOLIDATE) e que ainda
+    # existe no mesmo xpath de Device Group no XML final: a centralização não ocorreu.
+    eligible_left = [r.xpath for r in an_f.inventory.records
+                     if r.scope != SHARED and (auth.decisions.get(r.xpath) or {}).get("action")
+                     in ("MOVE", "RENAME_MOVE", "CONSOLIDATE")]
     v.summary = {
         "objects_original": len(an_o.inventory.records),
         "objects_final": len(an_f.inventory.records),
@@ -438,6 +443,7 @@ def _centralization(an_o, an_f, auth, v):
         "rule_field_changes": len(v.policy_changes),
         "tags_preserved": sum(t["status"] == "idêntica" for t in v.tags),
     }
-    v.add("centralização", "objetos elegíveis comprovadamente transparentes estão em Shared",
+    v.add("centralização", "nenhum objeto com destino Shared (MOVE, RENAME_MOVE, CONSOLIDATE) permanece em Device Group",
           not eligible_left, f"Shared {v.summary['shared_original']} -> {v.summary['shared_final']}; "
-          f"DGs {v.summary['dg_original']} -> {v.summary['dg_final']}")
+          f"DGs {v.summary['dg_original']} -> {v.summary['dg_final']}; "
+          f"permanecem indevidamente: {len(eligible_left)} {eligible_left[:3]}")

@@ -41,7 +41,7 @@ python3 -m pipx ensurepath            # feche e reabra o terminal
 ### Ferramenta (todas as distribuições)
 
 ```bash
-git clone https://github.com/diogodealencar-del/panorama-cleanup.git ~/panorama-cleanup
+git clone https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup.git ~/panorama-cleanup
 pipx install -e ~/panorama-cleanup
 panorama-cleanup --version
 ```
@@ -67,7 +67,7 @@ py -m pipx ensurepath
 Feche e reabra o PowerShell de novo, para o PATH valer. Em seguida:
 
 ```powershell
-git clone https://github.com/diogodealencar-del/panorama-cleanup.git $HOME\panorama-cleanup
+git clone https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup.git $HOME\panorama-cleanup
 pipx install -e $HOME\panorama-cleanup
 panorama-cleanup --version
 ```

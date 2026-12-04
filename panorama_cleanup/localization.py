@@ -8,7 +8,7 @@ Solução (transparente por construção): na fase 0, G ganha uma cópia local i
 no DG. No DG, o nome G passa a resolver para a cópia, cujos membros resolvem no mesmo
 contexto, com o mesmo valor. A partir daí o planejador trata a cópia como qualquer
 objeto local em conflito: ela vai para Shared como G_DG (regras do DG atualizadas) e
-o X local fica livre para ir para Shared como X-IP. O G de Shared não muda.
+o X local fica livre para ir para Shared como X_DG. O G de Shared não muda.
 
 Uma cópia só é mantida se o planejamento conseguir movê-la (RENAME_MOVE ou
 CONSOLIDATE); as demais são descartadas e o planejamento é refeito sem elas, até

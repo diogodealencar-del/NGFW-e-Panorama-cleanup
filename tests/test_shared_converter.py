@@ -48,7 +48,7 @@ def test_roundtrip_is_byte_identical():
 def test_expected_objects_moved_and_removed(applied):
     _, _, _, result = applied
     t = result.tree
-    assert t.xpath("/config/shared/address/entry[@name='SHADOW-192.0.2.99']/ip-netmask/text()") == ["192.0.2.99"]
+    assert t.xpath("/config/shared/address/entry[@name='SHADOW_DG-RJ']/ip-netmask/text()") == ["192.0.2.99"]
     assert t.xpath("/config/shared/address/entry[@name='NAT-TARGET']")
     assert not t.xpath(f"{DG}[@name='DG-RJ']/address/entry[@name='SHADOW']")
     assert not t.xpath(f"{DG}[@name='DG-RJ']/address/entry[@name='SERVER']")
@@ -60,7 +60,7 @@ def test_rule_member_renamed_in_place(applied):
     _, _, _, result = applied
     members = result.tree.xpath(f"{DG}[@name='DG-RJ']/post-rulebase/security/rules/"
                                 "entry[@name='RJ-R1']/destination/member/text()")
-    assert members[0] == "SHADOW-192.0.2.99"
+    assert members[0] == "SHADOW_DG-RJ"
     assert "SHADOW" not in members
 
 
@@ -124,7 +124,27 @@ def test_existing_name_in_shared_stops(applied):
     t = copy.deepcopy(tree)
     shared = t.xpath("/config/shared/address")[0]
     clash = copy.deepcopy(shared[0])
-    clash.set("name", "SHADOW-192.0.2.99")
+    clash.set("name", "SHADOW_DG-RJ")
     shared.append(clash)
     with pytest.raises(ApplyError, match="já existe"):
         apply_plan(t, ops, copies)
+
+
+def test_serialize_keeps_bom_and_nodes_outside_root():
+    """F-05: BOM e comentário/PI fora da raiz são preservados (antes eram descartados)."""
+    from lxml import etree
+
+    from panorama_cleanup.shared_converter import serialize
+
+    original = b'\xef\xbb\xbf<?xml version="1.0"?>\n<config version="11.1.0"/>\n'
+    tree = etree.ElementTree(etree.fromstring(b'<config version="11.1.0"/>'))
+    out = serialize(tree, original)
+    assert out.startswith(b'\xef\xbb\xbf<?xml version="1.0"?>\n<config')
+    assert serialize(tree, b'<?xml version="1.0"?>\n<config/>\n').startswith(b'<?xml version="1.0"?>')
+
+    src = b'<?xml version="1.0"?>\n<!-- antes --><?pi x?><config/><!-- depois -->\n'
+    doc = etree.fromstring(src.split(b"\n", 1)[1]).getroottree()
+    out = serialize(doc, src)
+    assert b"<!-- antes -->" in out and b"<?pi x?>" in out and b"<!-- depois -->" in out
+    reread = etree.fromstring(out.split(b"\n", 1)[1]).getroottree()
+    assert reread.getroot().getprevious() is not None and reread.getroot().getnext() is not None

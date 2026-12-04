@@ -28,6 +28,7 @@ docs/referencias/*/*
 
 # Build
 *.egg-info/
+.build/
 
 # Registro de execução de cliente (contém DGs, seriais e hashes reais; fica só na máquina)
 docs/etapas.md

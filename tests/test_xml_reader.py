@@ -161,3 +161,21 @@ def test_firewall_in_single_dg_has_no_warning(tmp_path):
                  _ro("DG-A", "DG-B"))
     _, warnings = read_device_groups(parse_backup(write(tmp_path, xml)))
     assert warnings == []
+
+
+def test_device_entry_name_with_quotes_does_not_break_hierarchy(tmp_path):
+    """F-05: nome do devices/entry com aspas não quebra a leitura do readonly."""
+    from panorama_cleanup.xml_reader import parse_backup, read_device_groups
+
+    name = "pano'1\""
+    esc = name.replace('"', "&quot;")
+    xml = (f'<config version="11.1.0"><devices><entry name="{esc}"><device-group>'
+           '<entry name="DG-A"/><entry name="DG-B"/></device-group></entry></devices>'
+           f'<readonly><devices><entry name="{esc}"><device-group>'
+           '<entry name="DG-A"/><entry name="DG-B"><parent-dg>DG-A</parent-dg></entry>'
+           "</device-group></entry></devices></readonly></config>")
+    path = tmp_path / "q.xml"
+    path.write_text(xml, encoding="utf-8")
+    dgs, warnings = read_device_groups(parse_backup(path))
+    assert {d.name: d.parent for d in dgs} == {"DG-A": "shared", "DG-B": "DG-A"}
+    assert warnings == []

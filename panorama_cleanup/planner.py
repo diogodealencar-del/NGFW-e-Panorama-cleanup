@@ -8,12 +8,11 @@ rebaixado para KEEP_LOCAL, com o motivo registrado.
 Decisões:
 - KEEP: objeto de Shared permanece como está.
 - MOVE: objeto de DG vai para Shared com o mesmo nome.
-- RENAME_MOVE: objeto de DG vai para Shared com nome novo (naming.py: NOME-IP,
-  NOME-FQDN, NOME-PROTOCOLO-PORTA ou, para grupos, NOME_DG); referências do DG atualizadas.
+- RENAME_MOVE: objeto de DG vai para Shared com nome novo (naming.py: NOME_DG);
+  referências do DG atualizadas.
 - CONSOLIDATE: cópia de DG removida porque outro objeto de mesmo valor passa a
-  representá-la em Shared: o de mesmo nome ou, quando o nome novo coincide (duas
-  cópias com o mesmo IP em DGs diferentes), o de mesmo nome novo; neste caso as
-  referências do DG são atualizadas para o nome novo.
+  representá-la em Shared: o de mesmo nome ou um objeto de Shared já existente com o
+  nome novo e o mesmo valor; neste caso as referências do DG são atualizadas.
 - DELETE_UNUSED: objeto sem utilização comprovada (executado só na Etapa 6).
 - KEEP_LOCAL: permanece no Device Group (motivo em reason).
 - PENDING_DECISION: permanece no Device Group até decisão do usuário.
@@ -57,16 +56,26 @@ MOVABLE_TYPES = frozenset({
 # ou excluídos por não uso, em Shared ou em qualquer Device Group (CLAUDE.md §3: "Alterar
 # Security Profiles" é proibido; requisito explícito do usuário, 13/11/2026). A decisão é
 # sempre KEEP/KEEP_LOCAL, independente de duplicidade ou status de utilização.
+# External Dynamic Lists (external-list) também nunca são alteradas (decisão do usuário,
+# 03/12/2026): o verificador independente de regras não compara o conteúdo de EDL e uma
+# renomeação delas reprovaria a Etapa 5 (revisão independente, F-01).
 NEVER_TOUCH_TYPES_PREFIX = "profiles/"
-NEVER_TOUCH_TYPES = frozenset({"profile-group"})
+NEVER_TOUCH_TYPES = frozenset({"profile-group", "external-list"})
 
 
 def _never_touch(object_type: str) -> bool:
     return object_type in NEVER_TOUCH_TYPES or object_type.startswith(NEVER_TOUCH_TYPES_PREFIX)
+
+
+def _never_touch_label(object_type: str) -> str:
+    if object_type == "external-list":
+        return "External Dynamic List (decisão do usuário, 03/12/2026)"
+    return "Security Profile / Security Profile Group (CLAUDE.md §3)"
 # PAN-OS 11.1: até 63 caracteres para nomes de address e address group
 # (docs/arquitetura.md, D18). Aplicado a todos os tipos renomeáveis.
+# O limite só foi confirmado na documentação para address e address-group; nos demais tipos
+# é uma suposição conservadora (nomes acima de 63 ficam PENDING_DECISION, nunca truncados).
 NAME_LIMIT = 63
-VERIFIED_NAME_LIMIT_TYPES = frozenset({"address", "address-group"})
 TAG_FIELDS = frozenset({"tag", "group-tag"})
 
 RISK = {
@@ -198,8 +207,15 @@ class _Planner:
             if rec.scope == SHARED:
                 if _never_touch(rec.object_type):
                     decisions[i] = Decision(i, KEEP, SHARED, rec.name, -1,
-                                            "Security Profile / Security Profile Group: nunca "
-                                            "excluído por não uso (CLAUDE.md §3)")
+                                            f"{_never_touch_label(rec.object_type)}: nunca "
+                                            "excluído por não uso")
+                elif status == "UNUSED" and not (rec.recognized and rec.object_type in MOVABLE_TYPES):
+                    # Mesma regra dos DGs: exclusão por não uso só para os tipos do escopo de
+                    # saneamento (MOVABLE_TYPES). Outros tipos (ex.: region, dynamic-user-group)
+                    # ficam como estão: não há evidência de que a análise cubra todos os seus usos.
+                    decisions[i] = Decision(i, KEEP, SHARED, rec.name, -1,
+                                            f"tipo {rec.object_type} fora do escopo de exclusão "
+                                            "por não uso")
                 elif status == "UNUSED":
                     decisions[i] = Decision(i, DELETE_UNUSED, "", "", -1, usage[i].reason)
                 else:
@@ -207,8 +223,8 @@ class _Planner:
                 continue
             if _never_touch(rec.object_type):
                 decisions[i] = Decision(i, KEEP_LOCAL, rec.scope, rec.name, -1,
-                                        "Security Profile / Security Profile Group: nunca movido, "
-                                        "renomeado, consolidado ou excluído (CLAUDE.md §3)")
+                                        f"{_never_touch_label(rec.object_type)}: nunca movido, "
+                                        "renomeado, consolidado ou excluído")
                 continue
             movable = rec.object_type in MOVABLE_TYPES
             if not rec.recognized or not movable:
@@ -301,7 +317,7 @@ class _Planner:
             return Decision(i, KEEP_LOCAL, rec.scope, rec.name, -1,
                             f"tag em conflito ({why}); tags não são renomeadas nem alteradas "
                             "(requisito de transparência)")
-        new_name, _ = conflict_name(rec.name, rec.object_type, self.inv.elements[i], rec.scope)
+        new_name = conflict_name(rec.name, rec.scope)
         return Decision(i, RENAME_MOVE, SHARED, new_name, -1, why)
 
     # --- validações de nome e referências -----------------------------------

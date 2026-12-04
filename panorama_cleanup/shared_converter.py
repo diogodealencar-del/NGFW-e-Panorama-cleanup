@@ -250,10 +250,34 @@ def _quote(value: str) -> str:
 
 # --- serialização ----------------------------------------------------------------
 
+BOM = b"\xef\xbb\xbf"
+
+
 def serialize(tree, original_bytes: bytes) -> bytes:
-    """Mesma declaração e codificação do original (ASCII com referências &#xHH;)."""
-    header = original_bytes[: original_bytes.index(b"?>") + 2] if original_bytes.startswith(b"<?xml") else b""
-    body = etree.tostring(tree.getroot(), encoding="ascii", xml_declaration=False)
-    body = re.sub(rb"&#(\d+);", lambda m: b"&#x%X;" % int(m.group(1)), body)
-    out = (header + b"\n" if header else b"") + body
+    """Mesma declaração e codificação do original (ASCII com referências &#xHH;).
+
+    Preserva o BOM do original e os comentários e instruções de processamento fora do elemento
+    raiz (antes eram descartados em silêncio; CLAUDE.md §8). DOCTYPE não ocorre: a leitura o recusa.
+    """
+    bom = BOM if original_bytes.startswith(BOM) else b""
+    rest = original_bytes[len(bom):]
+    header = rest[: rest.index(b"?>") + 2] if rest.startswith(b"<?xml") else b""
+    if tree.docinfo.doctype:
+        raise ApplyError("DOCTYPE no documento: não suportado")
+    # Em comentários e instruções de processamento o texto é literal (não há referência de
+    # caractere): saem como estão, na codificação da declaração que é de fato emitida (sem
+    # declaração, UTF-8). Só o resto vira ASCII com &#xHH;.
+    # Em texto e atributos o "<" sai escapado, então "<!--" e "<?" só ocorrem na marcação real.
+    parts = re.split(r"(<!--.*?-->|<\?.*?\?>)", etree.tostring(tree, encoding="unicode"), flags=re.S)
+    declared = re.search(rb"""encoding\s*=\s*["']([^"']+)["']""", header)
+    encoding = declared.group(1).decode("ascii") if declared else "utf-8"
+    try:
+        body = b"".join(
+            part.encode(encoding) if index % 2 else
+            re.sub(rb"&#(\d+);", lambda m: b"&#x%X;" % int(m.group(1)),
+                   part.encode("ascii", "xmlcharrefreplace"))
+            for index, part in enumerate(parts))
+    except (UnicodeError, LookupError) as exc:
+        raise ApplyError(f"Comentário ou instrução de processamento não codificável: {exc}")
+    out = bom + (header + b"\n" if header else b"") + body
     return out + b"\n" if original_bytes.endswith(b"\n") else out

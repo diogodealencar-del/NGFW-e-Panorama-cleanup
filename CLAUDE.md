@@ -118,6 +118,9 @@ Todos os objetos elegíveis deverão ser centralizados em Shared.
 
 Tipos de objetos que não suportem essa operação deverão ser identificados e documentados, sem tentativa de conversão indevida.
 
+External Dynamic Lists (EDL) não são movidas, renomeadas, consolidadas nem excluídas
+(decisão do usuário, 03/12/2026): permanecem onde estão.
+
 Não alterar a hierarquia dos Device Groups.
 
 Não alterar associações dos firewalls.
@@ -162,13 +165,19 @@ SERVER = 192.168.20.10
 Resultado esperado:
 
 Shared:
-SERVER-192.168.10.10 = 192.168.10.10
-SERVER-192.168.20.10 = 192.168.20.10
+SERVER_DG-RJ = 192.168.10.10
+SERVER_DG-BH = 192.168.20.10
 
 Atualizar referências conforme a origem e o contexto de cada objeto.
 
-Cópias de DGs diferentes com o mesmo valor recebem o mesmo nome novo e viram um único
-objeto em Shared.
+Em nome com conflito, cada Device Group ganha o próprio objeto renomeado, mesmo que outro
+DG tenha uma cópia de mesmo valor: o sufixo identifica a origem. (Sem conflito de nome,
+vale a situação A.)
+
+Precedência: quando Shared já tem objeto de mesmo nome, a cópia de DG com definição idêntica
+à de Shared é consolidada nele (situação A) e não recebe sufixo; NOME_DEVICEGROUP vale para as
+cópias que divergem de Shared. Sem homônimo em Shared, se as definições divergirem entre os DGs,
+todas as cópias recebem NOME_DEVICEGROUP.
 
 Nunca utilizar o mesmo objeto para representar valores diferentes.
 
@@ -182,15 +191,10 @@ Verificar referências, dependências, atributos e impacto da substituição.
 
 ## 6. PADRÃO DE NOMENCLATURA
 
-O nome pode mudar; o valor do objeto, nunca. Objeto em conflito recebe, ao lado do
-nome, o próprio valor (panorama_cleanup/naming.py):
-
-- address de host: NOME-IP (SERVER-192.168.10.10);
-- address de rede: NOME-REDE-MÁSCARA (NET-192.0.2.0-24), porque a barra não é aceita em nome;
-- address ip-range: NOME-INICIO-FIM; fqdn: NOME-FQDN (WEB-portal.empresa.com.br);
-- service: NOME-PROTOCOLO-PORTA (Antivirus-tcp-8764); vírgulas viram "_";
-- address-group, service-group e demais tipos, que não têm valor único:
-  NOME_ORIGINAL_DEVICEGROUP (GRP_SERVIDORES_DG-RJ).
+O nome pode mudar; o valor do objeto, nunca. Objeto em conflito (mesmo nome, definição
+diferente) recebe NOME_DEVICEGROUP, com o Device Group de origem, qualquer que seja o tipo
+(panorama_cleanup/naming.py): SVC-APP-UDP-1494_Filial_A, app.exemplo.com_Filial_A,
+GRP_SERVIDORES_DG-RJ. Cópias de definição idêntica não são renomeadas (§5, situação A).
 
 Nome com caractere fora de letras, números, espaço, hífen, underscore e ponto, ou acima
 do limite, fica PENDING_DECISION para nome manual.
@@ -281,7 +285,7 @@ Não concentrar toda a lógica em um único script.
 
 ## 10. MODOS DE EXECUÇÃO
 
-A ferramenta deverá possuir cinco modos independentes.
+A ferramenta deverá possuir seis modos independentes: os cinco da sequência abaixo e o COMPARE.
 
 ### INVENTORY
 
@@ -442,7 +446,14 @@ https://docs.paloaltonetworks.com/panorama/administration/manage-firewalls/manag
 
 A versão da documentação deverá corresponder à versão identificada no backup.
 
-Não presumir que comandos de uma versão funcionam em outra.
+Compatibilidade entre versões (decisão do usuário, 03/12/2026):
+
+- Versão de referência igual ou superior à do backup: a compatibilidade dos comandos
+  documentados pode ser presumida (ex.: backup 11.1 e guia 12.1).
+- Versão de referência inferior à do backup: não presumir compatibilidade; a validação
+  continua exigida.
+
+Registrar no relatório qual versão de referência embasou os comandos.
 
 ## 17. PROTOCOLO DE EXECUÇÃO
 
@@ -505,3 +516,21 @@ Não modifique políticas para facilitar o processamento.
 Se não houver evidência suficiente para uma operação, interrompa essa operação e documente a limitação.
 
 O resultado deverá ser uma configuração Panorama íntegra, rastreável, validada e tecnicamente confiável.
+
+## 20. CONFIDENCIALIDADE DO REPOSITÓRIO
+
+O repositório no GitHub é público e serve a este e a futuros trabalhos em Panorama.
+Nenhum dado que identifique cliente pode entrar no git (decisão do usuário, 04/12/2026):
+nomes de cliente e siglas, domínios, IPs reais, hostnames, seriais, nomes de Device Groups,
+templates, objetos, tags, perfis e regras, e hashes, versões ou estatísticas que apontem
+para um ambiente específico.
+
+Vale para arquivos, testes, fixtures, documentação, mensagens de commit, nomes de branch,
+pull requests, issues e releases.
+
+- Backups, relatórios e registros de execução ficam fora do repositório.
+- Exemplos usam nomes fictícios, domínio exemplo.com e IPs fictícios (preferir as faixas
+  de documentação 192.0.2.0/24, 198.51.100.0/24 e 203.0.113.0/24).
+- Antes de commit ou push, comparar o que será enviado com os backups do trabalho em curso.
+  A lista de termos usada na comparação fica fora do repositório.
+- Na dúvida, não enviar e perguntar ao usuário.

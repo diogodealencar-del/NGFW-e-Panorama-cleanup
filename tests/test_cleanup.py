@@ -131,3 +131,44 @@ def test_keep_type_final_integrity(stage):
     checks += validate_end_to_end(original, final.tree, res.rule_renames, final.deleted_xpaths)
     assert [c.name for c in checks if not c.passed] == []
     assert len(final.tree.xpath("//tag/entry")) == len(original.xpath("//tag/entry"))
+
+
+def test_name_only_in_attribute_outside_modeled_areas_is_kept(stage):
+    """F-06 (negativo): nome só como valor de atributo fora de Shared/DGs bloqueia a exclusão."""
+    _, ops, res, values = stage
+    t = res.tree
+    root = t.getroot()
+    extra = root.makeelement("mgt-config")
+    ref = extra.makeelement("entry", {"name": "ORPHAN"})
+    extra.append(ref)
+    root.append(extra)
+    cands = {c.name: c for c in review(t, ops, values) if c.scope == "shared"}
+    assert not cands["ORPHAN"].delete
+    assert cands["ORPHAN"].reason == "nome aparece como texto ou atributo fora das áreas analisadas"
+    assert cands["ORPHAN"].text_hits == ("/config/mgt-config/entry/@name",)
+
+
+def test_name_in_unmodeled_shared_section_is_kept(stage):
+    """F-04: dentro de Shared, uma seção que não é objeto nem rulebase também é varrida."""
+    _, ops, res, values = stage
+    t = res.tree
+    shared = t.xpath("/config/shared")[0]
+    section = shared.makeelement("reports")
+    entry = section.makeelement("entry", {"name": "R1"})
+    query = entry.makeelement("query")
+    query.text = "ORPHAN"
+    entry.append(query)
+    section.append(entry)
+    shared.append(section)
+    cands = {c.name: c for c in review(t, ops, values) if c.scope == "shared"}
+    assert not cands["ORPHAN"].delete
+    assert cands["ORPHAN"].text_hits == ("/config/shared/reports/entry/query",)
+
+
+def test_object_containers_and_rulebases_are_not_text_scanned(stage):
+    """Os contêineres de objeto e as rulebases continuam a cargo da análise de dependências."""
+    from panorama_cleanup.cleanup import _text_occurrences
+
+    _, _, res, _ = stage
+    hits = _text_occurrences(res.tree, {"ORPHAN", "DG-RJ", "SH-R1"})
+    assert hits == {}, hits
