@@ -6,7 +6,7 @@ import unittest
 
 import pytest
 
-from desktop_support import (accept_result, atomic_json, begin_step, build_args, digest, finish_step,
+from desktop_support import (accept_result, approval, atomic_json, begin_step, build_args, digest, finish_step,
                              load_session, new_session)
 
 
@@ -148,8 +148,9 @@ def test_begin_step_requires_prerequisites_on_disk(tmp_path):
 
 def test_prerequisite_changed_during_confirmation_blocks_the_start(tmp_path):
     root, run = _project(tmp_path)
+    confirmed = approval(load_session(root), "analyze")
     begin_step(root, "inventory", "window-b")
     finish_step(root, "inventory", "window-b", {}, _report(root, "inventory-2"), True)
     with pytest.raises(ValueError, match="durante a confirmação"):
-        begin_step(root, "analyze", "window-a", {"inventory": run})
+        begin_step(root, "analyze", "window-a", confirmed)
     assert load_session(root)["runs"] == {"inventory": _report(root, "inventory-2")}

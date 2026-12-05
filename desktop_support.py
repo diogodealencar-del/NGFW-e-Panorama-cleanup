@@ -157,29 +157,39 @@ def accept_result(state: dict, step: str, run: str | None, success: bool) -> Non
 
 # msvcrt.locking: só estes indicam disputa (documentação de _locking); os demais são permanentes.
 LOCK_BUSY = {errno.EACCES, errno.EDEADLK, getattr(errno, "EDEADLOCK", 36)}
-LOCK_TIMEOUT = 30.0
+LOCK_TIMEOUT = 10.0
 RUN_LOCK_TIMEOUT = 3600.0
+
+
+def _acquire(attempt, busy: set, timeout: float, name: str) -> None:
+    """Repete a tentativa sem bloqueio enquanto o erro for de disputa, até o prazo."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            attempt()
+            return
+        except OSError as exc:
+            if exc.errno not in busy:
+                raise OSError(f"Não foi possível bloquear {name}: {exc}") from exc
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Outra janela mantém o bloqueio {name}. "
+                                   "Feche-a ou aguarde e tente de novo.") from exc
+            time.sleep(0.1)
 
 
 @contextmanager
 def session_lock(root: Path, name: str = "desktop-session.lock", timeout: float | None = None):
     """Exclusão entre janelas; o sistema operacional solta o bloqueio se o processo morrer."""
+    wait = LOCK_TIMEOUT if timeout is None else timeout
     with open(Path(root) / name, "a+b") as handle:
         if os.name == "nt":
             import msvcrt
-            deadline = time.monotonic() + (LOCK_TIMEOUT if timeout is None else timeout)
-            while True:  # LK_LOCK desiste após ~10 s: insistir, em caso de disputa, até o prazo
+
+            def attempt():
                 handle.seek(0)
-                try:
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-                    break
-                except OSError as exc:
-                    if exc.errno not in LOCK_BUSY:
-                        raise OSError(f"Não foi possível bloquear {handle.name}: {exc}") from exc
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(f"Outra janela mantém o bloqueio {handle.name}. "
-                                           "Feche-a ou aguarde e tente de novo.") from exc
-                    time.sleep(0.1)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+            _acquire(attempt, LOCK_BUSY, wait, handle.name)
             try:
                 yield
             finally:
@@ -187,11 +197,18 @@ def session_lock(root: Path, name: str = "desktop-session.lock", timeout: float 
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            _acquire(lambda: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB),
+                     {errno.EWOULDBLOCK, errno.EAGAIN}, wait, handle.name)
             try:
                 yield
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def approval(state: dict, step: str) -> dict:
+    """O que o usuário vê ao confirmar: pré-requisitos, resultado da própria etapa e quem a executa."""
+    runs = {name: state["runs"].get(name) for name in (*PREREQUISITES[step], step)}
+    return {"runs": runs, "pending": state.get("pending", {}).get(step)}
 
 
 def begin_step(root: Path, step: str, ticket: str, confirmed: dict | None = None) -> tuple[dict, dict]:
@@ -202,8 +219,8 @@ def begin_step(root: Path, step: str, ticket: str, confirmed: dict | None = None
             if required not in state["runs"]:
                 raise ValueError("Conclua a etapa anterior: " + required)
         basis = {name: state["runs"][name] for name in PREREQUISITES[step]}
-        if confirmed is not None and basis != confirmed:
-            raise ValueError("Outra janela mudou uma etapa anterior durante a confirmação. Revise e execute de novo.")
+        if confirmed is not None and approval(state, step) != confirmed:
+            raise ValueError("Outra janela mudou o projeto durante a confirmação. Revise e execute de novo.")
         state["keep_tags"] = True
         accept_result(state, step, None, False)
         state.setdefault("pending", {})[step] = ticket

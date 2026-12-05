@@ -83,7 +83,8 @@ def traffic(path: Path, pairs, device_check=None):
             by_name[rule.name].add(number)
             by_scope_name[rule.scope, rule.name].add(number)
 
-    counts = Counter()
+    counts = Counter({"Linhas vinculadas só pelo nome": 0,  # aparecem no resumo mesmo zerados
+                      "Linhas só pelo nome sem conferência completa de firewall": 0})
     rule_rows = defaultdict(Counter)
     flow_rows = Counter()
     unlinked = Counter()

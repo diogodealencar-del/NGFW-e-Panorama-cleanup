@@ -44,14 +44,16 @@ grupo dinâmico, precedência de ancestrais e hierarquia incompleta aparecem com
 (nos dois últimos, a diferença é só aparente). Applications customizadas são comparadas pela definição:
 a troca entre duas de definição idêntica não aparece. Ela não cobre profiles, tags,
 schedules, categorias de URL nem a lista de firewalls. Vínculo de log só pelo nome aparece como **inferido**: serial, vsys e filtro de destino da regra são
-conferidos com os Device Groups quando suficientes, mas uma regra local de mesmo nome não é distinguível.
+conferidos com os Device Groups quando suficientes (só um vsys no formato `vsysN` exclui uma regra), mas uma regra local de mesmo nome não é distinguível.
 
 Os testes não cobrem um fonte editado e revertido durante o empacotamento: não altere o clone
 enquanto o build roda.
 
 Com duas janelas no mesmo projeto, uma execução cuja aprovação ficou superada para antes de gerar
 arquivos, e o resultado de uma execução é descartado se a outra reexecutou a
-mesma etapa ou uma anterior.
+mesma etapa ou uma anterior. Duas limitações: se a outra janela agir com a etapa já em andamento, os
+arquivos são gerados e o resultado é descartado; e duas comparações salvas no mesmo arquivo novo
+sobrescrevem uma à outra, valendo a última.
 
 **Implantação:** siga o roteiro gerado (`00-LEIA-ME.md` e `70-importacao-xml-final.md`). A
 importação do XML final em produção é condicionada a ensaio aprovado no laboratório; a ferramenta

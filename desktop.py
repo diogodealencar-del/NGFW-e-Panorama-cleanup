@@ -11,7 +11,7 @@ import sys
 import tempfile
 import uuid
 
-from desktop_support import (STEPS, PREREQUISITES, atomic_json, begin_step, finish_step, load_session, stale_autofill, step_request,
+from desktop_support import (STEPS, PREREQUISITES, approval, atomic_json, begin_step, finish_step, load_session, stale_autofill, step_request,
                              new_session, worker, write_guide)
 from panorama_cleanup import __version__
 
@@ -138,6 +138,23 @@ def gui(smoke_result: Path | None = None) -> None:
                       style="Muted.TLabel", wraplength=1000).pack(anchor="w", pady=(12, 0))
             self.protocol("WM_DELETE_WINDOW", self.close_app)
             self.update_controls()
+            self.session_stamp = None
+            self.after(2000, self.watch_session)
+
+        def watch_session(self):
+            """Atualiza os indicadores quando outra janela grava o projeto."""
+            if self.session and not self.process:
+                try:
+                    path = self.root_dir / "desktop-session.json"
+                    stamp = (str(path), path.stat().st_mtime_ns)
+                    if stamp != self.session_stamp:
+                        self.session = load_session(self.root_dir)
+                        self.session_stamp = stamp
+                        self.update_controls()
+                        self.refresh_description()
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass  # as ações recarregam o projeto e mostram o erro
+            self.after(2000, self.watch_session)
 
         def append(self, text):
             self.log.configure(state="normal")
@@ -212,7 +229,10 @@ def gui(smoke_result: Path | None = None) -> None:
             if not self.session or not self.reload_session(): return
             run = self.session["runs"].get(self.step.get())
             if not run and self.last_run and self.last_run[0] == self.step.get():
-                run = self.last_run[1]  # falha desta etapa nesta janela, para diagnóstico
+                if not messagebox.askyesno("Relatório histórico", "Não há resultado vigente desta etapa. "
+                                           "Abrir o relatório da última falha nesta janela?"):
+                    return
+                run = self.last_run[1]
             if run and Path(run).is_dir(): open_path(run)
             else: messagebox.showinfo("Relatórios", "Execute primeiro a etapa selecionada.")
 
@@ -221,6 +241,7 @@ def gui(smoke_result: Path | None = None) -> None:
                 open_path(self.root_dir / "output" / "xml")
 
         def import_guide(self):
+            if self.session and not self.reload_session(): return
             if not self.session or "inventory" not in self.session["runs"]:
                 messagebox.showinfo("Guia CLI", "Conclua o inventário para identificar a versão PAN-OS.")
                 return
@@ -287,7 +308,11 @@ def gui(smoke_result: Path | None = None) -> None:
                 if not all(p and Path(p).is_file() for p in paths[:2]) or (paths[2] and not Path(paths[2]).is_file()):
                     messagebox.showerror("Comparar XMLs", "Selecione dois XMLs existentes e, se desejar, um CSV de tráfego.", parent=dialog)
                     return
-                try:
+                output = filedialog.asksaveasfilename(parent=dialog, title="Salvar relatório", defaultextension=".xlsx",
+                                                      initialfile="Comparativo_Panorama.xlsx", filetypes=[("Planilha Excel", "*.xlsx")])
+                if not output:
+                    return
+                try:  # depois da caixa de salvar: outra janela pode ter agido enquanto ela estava aberta
                     stale = self.session and stale_autofill(self.root_dir, autofilled, paths[1])
                 except (OSError, ValueError, KeyError) as exc:
                     messagebox.showerror("Projeto inválido", str(exc), parent=dialog)
@@ -297,10 +322,6 @@ def gui(smoke_result: Path | None = None) -> None:
                     autofilled = None
                     messagebox.showerror("Comparar XMLs", "O XML final preenchido veio de uma limpeza que outra janela "
                                          "invalidou. Selecione o arquivo novamente.", parent=dialog)
-                    return
-                output = filedialog.asksaveasfilename(parent=dialog, title="Salvar relatório", defaultextension=".xlsx",
-                                                      initialfile="Comparativo_Panorama.xlsx", filetypes=[("Planilha Excel", "*.xlsx")])
-                if not output:
                     return
                 try:
                     self.compare_temp = tempfile.TemporaryDirectory(prefix="PanoramaComparacao-")
@@ -342,13 +363,13 @@ def gui(smoke_result: Path | None = None) -> None:
             if any(p not in self.session["runs"] for p in PREREQUISITES[step]):
                 messagebox.showerror("Etapa indisponível", "Conclua as etapas anteriores.")
                 return
-            confirmed = {p: self.session["runs"][p] for p in PREREQUISITES[step]}
+            confirmed = approval(self.session, step)
             if step in ("convert", "cleanup"):
                 text = ("Revise o plano antes de continuar. Centralizar os objetos em uma nova cópia XML?"
                         if step == "convert" else "Revise os candidatos do plano. Remover os objetos sem uso comprovado na cópia XML?\n\n"
                         + "As tags serão preservadas.")
                 if not messagebox.askyesno(LABELS[step], text): return
-            if step in self.session["runs"] and not messagebox.askyesno("Reexecutar etapa", "Reexecutar esta etapa invalida as etapas seguintes no projeto. Os arquivos anteriores serão preservados. Continuar?"):
+            if (confirmed["runs"][step] or confirmed["pending"]) and not messagebox.askyesno("Reexecutar etapa", "Esta etapa já foi executada ou está em execução em outra janela. Reexecutar invalida o resultado dela e das etapas seguintes no projeto. Os arquivos anteriores serão preservados. Continuar?"):
                 return
             try:
                 self.ticket = uuid.uuid4().hex

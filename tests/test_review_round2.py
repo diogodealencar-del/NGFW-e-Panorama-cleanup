@@ -158,13 +158,13 @@ def test_autofilled_final_xml_is_revalidated(tmp_path):
 
 def _fake_windows(monkeypatch, failures):
     def locking(fd, mode, size):
-        if mode == 1 and failures:
+        if mode == 2 and failures:
             code = failures.pop(0) if len(failures) > 1 else failures[0]
             if code:
                 raise OSError(code, "simulado")
             failures.clear()
 
-    monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(locking=locking, LK_LOCK=1, LK_UNLCK=0))
+    monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(locking=locking, LK_NBLCK=2, LK_UNLCK=0))
     monkeypatch.setattr(support, "os", types.SimpleNamespace(name="nt"))
 
 
@@ -266,3 +266,106 @@ def test_app_poll_records_the_run_as_a_path(tmp_path, monkeypatch, outcome):
 def test_session_rejects_a_run_that_is_not_a_path():
     with pytest.raises(TypeError, match="caminho"):
         support.accept_result({"runs": {}}, "inventory", ("inventory", "x"), True)
+
+
+@pytest.mark.parametrize("vsys, expected", [
+    ("Financeiro", ("", False)), ("-", ("", False)), ("VSYS1", ("", True)),
+    ("vsys2", ("Regra não se aplica ao firewall", True)),
+])
+def test_only_a_vsys_identifier_excludes_a_rule(vsys, expected):
+    assert _check(_tree(), vsys=vsys) == expected
+
+
+def test_one_confirming_side_does_not_hide_the_unchecked_one():
+    assert _check(_tree(), _tree(devices="<entry name='OTHER'/>")) == ("", False)
+
+
+def test_target_excludes_even_without_device_assignments():
+    rule = "<target><devices><entry name='S2'/></devices></target>"
+    assert _check(_tree(devices="", rule=rule)) == ("Regra não se aplica ao firewall", True)
+    assert _check(_tree(devices="", rule=rule), serial="S2") == ("", False)
+
+
+@pytest.mark.parametrize("target", [
+    "<devices><entry/></devices>", "<negate>talvez</negate><devices><entry name='S2'/></devices>",
+])
+def test_incomplete_target_is_not_proof(target):
+    assert _check(_tree(rule=f"<target>{target}</target>")) == ("", False)
+
+
+def test_link_counters_appear_even_when_zero(tmp_path):
+    from panorama_cleanup.traffic_report import traffic
+    log = tmp_path / "t.csv"
+    log.write_text("Rule,Type,Action\n", encoding="utf-8")
+    counts = traffic(log, [])[0]
+    assert counts["Linhas vinculadas só pelo nome"] == 0
+    assert "Linhas só pelo nome sem conferência completa de firewall" in dict(counts.items())
+
+
+@pytest.mark.parametrize("other", ["conclui", "começa"])
+def test_same_step_in_another_window_during_confirmation_blocks_the_start(tmp_path, other):
+    root = _project(tmp_path)
+    _finish(root, "inventory", "inventory-1", {})
+    confirmed = support.approval(support.load_session(root), "analyze")
+    if other == "conclui":
+        _finish(root, "analyze", "analyze-b", {})
+    else:
+        support.begin_step(root, "analyze", "window-b")
+    with pytest.raises(ValueError, match="durante a confirmação"):
+        support.begin_step(root, "analyze", "window-a", confirmed)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="bloqueio POSIX")
+def test_posix_lock_gives_up_after_the_deadline(tmp_path):
+    with support.session_lock(tmp_path):
+        with pytest.raises(TimeoutError, match="Outra janela mantém"):
+            support.session_lock(tmp_path, timeout=0.2).__enter__()
+    with support.session_lock(tmp_path, timeout=0.2):
+        pass
+
+
+def test_window_follows_the_other_one_and_revalidates_after_saving(tmp_path, monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    from tkinter import filedialog, messagebox
+    import desktop
+
+    root = _project(tmp_path)
+    final = tmp_path / "final.xml"
+    final.write_text("<config/>", encoding="utf-8")
+    run = root / "output" / "reports" / "cleanup-1"
+    run.mkdir(parents=True)
+    support.atomic_json(run / "manifest.json", {"output_xml": {"path": str(final)}})
+    state = support.load_session(root)
+    state["runs"] = {"inventory": _report(root, "inventory-1"), "cleanup": str(run)}
+    support.atomic_json(root / "desktop-session.json", state)
+    errors, started, seen = [], [], {}
+
+    def other_window_while_saving(**kwargs):
+        support.begin_step(root, "inventory", "window-b")
+        return str(tmp_path / "saida.xlsx")
+
+    def find(widget, text):
+        for child in widget.winfo_children():
+            if child.winfo_class() == "TButton" and child.cget("text") == text:
+                return child
+            if found := find(child, text):
+                return found
+
+    def scenario(app):
+        app.set_project(root, support.load_session(root))
+        app.start_worker = lambda *args: started.append(args)
+        app.open_comparison()
+        find(app, "Gerar relatório Excel").invoke()
+        app.watch_session()
+        seen["runs"] = app.session["runs"]
+        app.destroy()
+
+    monkeypatch.setattr(filedialog, "asksaveasfilename", other_window_while_saving)
+    monkeypatch.setattr(messagebox, "showerror", lambda title, text, **k: errors.append(text))
+    monkeypatch.setattr(tk.Tk, "mainloop", lambda app, n=0: scenario(app))
+    try:
+        desktop.gui()
+    except tk.TclError as exc:
+        pytest.skip(f"sem ambiente gráfico: {exc}")
+    assert not started and "invalidou" in errors[0]
+    assert seen["runs"] == {}

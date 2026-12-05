@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 import ipaddress
 import json
 import os
@@ -349,6 +350,10 @@ def _target_allows(rule, serial, vsys):
     if any(isinstance(c.tag, str) and c.tag not in ("negate", "devices") and (len(c) or (c.text or "").strip())
            for c in target):
         return None  # por tag ou forma não reconhecida
+    negate = (target.findtext("negate") or "").strip()
+    if negate not in ("", "yes", "no") or any(
+            not e.get("name") for path in ("devices/entry", "devices/entry/vsys/entry") for e in target.findall(path)):
+        return None  # incompleto: não serve de prova
     devices = target.findall("devices/entry")
     if not devices:
         return True
@@ -360,7 +365,7 @@ def _target_allows(rule, serial, vsys):
         if listed and not vsys:
             return None
         matched = not listed or vsys in listed
-    return matched != (target.findtext("negate") == "yes")
+    return matched != (negate == "yes")
 
 
 def _applies(config, groups, rule, serial, vsys):
@@ -402,21 +407,24 @@ def device_checker(initial, final, pairs):
                 serials.setdefault(device.get("name"), {})[dg] = names
         sides.append((config, serials))
 
+    @lru_cache(maxsize=65536)  # o CSV repete muito a mesma combinação
     def check(number, serial, name, vsys):
-        if not serial or not any(serials for _, serials in sides):
+        if not serial:
             return "", False
+        # Só o identificador (vsysN) prova ou exclui; rótulo ou marcador de ausência não é comparável.
+        vsys = vsys.lower() if re.fullmatch(r"vsys\d+", vsys, re.IGNORECASE) else ""
         named = [(config, serials, rule) for (config, serials), rule in zip(sides, pairs[number - 1][:2])
                  if rule is not None and rule.name == name]
-        if not any(serial in serials for _, serials in sides):
-            if any(not serials for _, serials, _ in named):
-                return "", False
-            return "Firewall fora do inventário", True
-        verdicts = {_applies(config, serials[serial], rule, serial, vsys) if serial in serials else "sem dados"
-                    for config, serials, rule in named}
-        if "sim" in verdicts:
-            return "", "não" not in verdicts
+        verdicts = {"não" if _target_allows(rule.element, serial, vsys) is False
+                    else _applies(config, serials[serial], rule, serial, vsys) if serial in serials
+                    else "sem dados" for config, serials, rule in named}
         if not verdicts or verdicts == {"não"}:
             return "Regra não se aplica ao firewall", True
+        if (any(serials for _, serials in sides) and not any(serial in serials for _, serials in sides)
+                and all(serials for _, serials, _ in named)):
+            return "Firewall fora do inventário", True
+        if "sim" in verdicts:
+            return "", verdicts == {"sim"}  # conferência completa só com todos os XMLs confirmando
         return "", False
 
     return check
