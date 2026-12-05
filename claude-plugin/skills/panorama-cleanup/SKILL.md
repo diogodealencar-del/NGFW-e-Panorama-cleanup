@@ -5,7 +5,7 @@ description: Ferramenta determinística incluída (execute-a; nunca analise o XM
 
 <!-- Gerado por scripts/build_skill.py a partir de skill/. Não edite este arquivo: edite skill/ e rode o build. -->
 
-# Saneamento de objetos do Panorama (panorama-cleanup 0.3.2)
+# Saneamento de objetos do Panorama (panorama-cleanup 0.3.3)
 
 Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa por etapa, com aprovação explícita entre etapas. Prioridade absoluta: o comportamento das políticas de cada firewall não pode mudar. O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois.
 
@@ -13,7 +13,7 @@ Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa po
 
 1. **Nunca alterar políticas.** Não criar, excluir, reordenar nem mudar ações, zonas, endereços, serviços, aplicações, NAT, PBF, Decryption, profiles, log settings ou UUIDs. Única exceção: atualizar referências por renomeação ou mudança de escopo, documentada e validada pela ferramenta.
 2. **Nunca tocar no original.** O backup recebido não é editado. A ferramenta trabalha em cópias e se recusa a gravar em `input/`.
-3. **Nunca acessar o Panorama nem fazer commit ou push.** A ferramenta não se conecta a nada. O executor `run-xmlapi.sh` só envia com `CONFIRM_EXECUTE=yes` e com o arquivo `APROVADO` da geração (recusa se houver `REPROVADO.txt`), e quem roda é o usuário, nunca você. Se a Etapa 7 reprovar, diga ao usuário que nenhum arquivo daquele diretório deve ser usado.
+3. **Nunca acessar o Panorama nem os firewalls, e nunca fazer commit, push ou deploy.** A ferramenta não se conecta a nada; homologação e produção são executadas pelo usuário. O executor `run-xmlapi.sh` só envia com `CONFIRM_EXECUTE=yes` e com o arquivo `APROVADO` da geração (recusa se houver `REPROVADO.txt`), e quem roda é o usuário, nunca você. Se a Etapa 7 reprovar, diga ao usuário que nenhum arquivo daquele diretório deve ser usado.
 4. **Uma etapa por vez.** Ao fim de cada etapa: apresente resultados, limitações e o que revisar, e **pare**. Não inicie a etapa seguinte sem aprovação explícita. Nenhum modo encadeia o próximo.
 5. **UNKNOWN nunca é removido.** Objeto só é excluído com ausência de uso comprovada. Mesmo nome com valor diferente recebe nome novo em Shared (`NOME_DG`), nunca um objeto só. Quando Shared já tem objeto de mesmo nome, a cópia de DG com definição idêntica à de Shared é consolidada nele, sem sufixo; sem homônimo em Shared, se as definições divergirem entre os DGs, todas as cópias recebem `NOME_DG`.
 6. **Não inventar sintaxe.** Comandos só da versão identificada no backup, conferidos contra o guia oficial dessa versão. Se faltar evidência, interrompa a operação e documente a limitação.
@@ -41,11 +41,31 @@ O guia oficial da versão precisa estar em `<clone>/docs/referencias/pan-os-X.Y/
 
 ```sh
 W=~/panorama-trabalho/<cliente>-<panorama>
-mkdir -p "$W/input"
-cp <export>.xml "$W/input/<cliente>-<panorama>-<AAAAMMDD>.xml"
 B="$W/input/<cliente>-<panorama>-<AAAAMMDD>.xml"
-shasum -a 256 "$B"          # registrar
+CLONE=~/panorama-cleanup    # ajuste: caminho real do clone da ferramenta
+if [ -e "$W" ]; then
+  echo "PARADO: a pasta $W já existe"
+elif [ ! -f "$CLONE/docs/modelo-AGENTS-projeto.md" ]; then
+  echo "PARADO: clone não encontrado em $CLONE"
+else
+  (
+    umask 077
+    mkdir -p ~/panorama-trabalho &&
+    mkdir "$W" "$W/input" &&
+    { [ "$(uname)" != Darwin ] || chmod -N "$W" "$W/input"; } &&
+    chmod 700 "$W" "$W/input" &&
+    cp <export>.xml "$B" &&
+    { [ "$(uname)" != Darwin ] || chmod -N "$B"; } &&
+    chmod 600 "$B" &&
+    cp "$CLONE/docs/modelo-AGENTS-projeto.md" "$W/AGENTS.md" &&
+    echo "$CLONE" >> "$W/AGENTS.md" &&
+    if [ "$(uname)" = Darwin ]; then ls -lde "$W" "$W/input" "$B"; else ls -ld "$W" "$W/input" "$B"; fi &&
+    (shasum -a 256 "$B" 2>/dev/null || sha256sum "$B")
+  )
+fi
 ```
+
+Se aparecer `PARADO`, não copie nada para a pasta. Em "a pasta já existe", pergunte ao usuário se é para continuar o projeto existente (sem tocar em `input/`) ou criar outro nome. Em "clone não encontrado", pergunte onde está o clone, ajuste `CLONE` e rode o bloco de novo; nada foi criado. A listagem tem de mostrar `drwx------` e `-rw-------`, sem linhas de ACL no macOS; no Linux, um `+` indica ACL: confira com `getfacl`. O `AGENTS.md` criado na pasta é o que o Codex lê ali. Registre o sha256. No Windows, siga `docs/criar-projeto-windows.md` do clone.
 
 ## Sessão
 

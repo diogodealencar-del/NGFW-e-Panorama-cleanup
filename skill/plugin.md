@@ -29,10 +29,30 @@ O guia oficial da versão precisa estar em `<clone>/docs/referencias/pan-os-X.Y/
 
 ```sh
 W=~/panorama-trabalho/<cliente>-<panorama>
-mkdir -p "$W/input"
-cp <export>.xml "$W/input/<cliente>-<panorama>-<AAAAMMDD>.xml"
 B="$W/input/<cliente>-<panorama>-<AAAAMMDD>.xml"
-shasum -a 256 "$B"          # registrar
+CLONE=~/panorama-cleanup    # ajuste: caminho real do clone da ferramenta
+if [ -e "$W" ]; then
+  echo "PARADO: a pasta $W já existe"
+elif [ ! -f "$CLONE/docs/modelo-AGENTS-projeto.md" ]; then
+  echo "PARADO: clone não encontrado em $CLONE"
+else
+  (
+    umask 077
+    mkdir -p ~/panorama-trabalho &&
+    mkdir "$W" "$W/input" &&
+    { [ "$(uname)" != Darwin ] || chmod -N "$W" "$W/input"; } &&
+    chmod 700 "$W" "$W/input" &&
+    cp <export>.xml "$B" &&
+    { [ "$(uname)" != Darwin ] || chmod -N "$B"; } &&
+    chmod 600 "$B" &&
+    cp "$CLONE/docs/modelo-AGENTS-projeto.md" "$W/AGENTS.md" &&
+    echo "$CLONE" >> "$W/AGENTS.md" &&
+    if [ "$(uname)" = Darwin ]; then ls -lde "$W" "$W/input" "$B"; else ls -ld "$W" "$W/input" "$B"; fi &&
+    (shasum -a 256 "$B" 2>/dev/null || sha256sum "$B")
+  )
+fi
 ```
+
+Se aparecer `PARADO`, não copie nada para a pasta. Em "a pasta já existe", pergunte ao usuário se é para continuar o projeto existente (sem tocar em `input/`) ou criar outro nome. Em "clone não encontrado", pergunte onde está o clone, ajuste `CLONE` e rode o bloco de novo; nada foi criado. A listagem tem de mostrar `drwx------` e `-rw-------`, sem linhas de ACL no macOS; no Linux, um `+` indica ACL: confira com `getfacl`. O `AGENTS.md` criado na pasta é o que o Codex lê ali. Registre o sha256. No Windows, siga `docs/criar-projeto-windows.md` do clone.
 
 {{ETAPAS}}

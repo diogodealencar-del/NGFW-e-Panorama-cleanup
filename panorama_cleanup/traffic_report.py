@@ -69,7 +69,7 @@ def timestamp(text: str) -> str:
         return ""
 
 
-def traffic(path: Path, pairs):
+def traffic(path: Path, pairs, device_check=None):
     by_uuid = defaultdict(set)
     by_name = defaultdict(set)
     by_scope_name = defaultdict(set)
@@ -128,6 +128,14 @@ def traffic(path: Path, pairs):
                 matches, method = by_scope_name.get((scope, name), ()), "DG + nome"
             else:
                 matches, method = by_name.get(name, ()), "Nome único"
+            serial = value("serial")
+            mismatch, checked = "", False
+            if method == "Nome único" and len(matches) == 1 and device_check:
+                mismatch, checked = device_check(next(iter(matches)), serial, name, value("vsys"))
+            if mismatch:
+                unlinked[mismatch, name, uid, scope] += 1
+                counts["Linhas sem vínculo"] += 1
+                continue
             if len(matches) != 1:
                 reason = "Ambígua" if matches else ("UUID ausente nos XMLs" if uid else "Regra ausente ou fora do escopo")
                 unlinked[reason, name, uid, scope] += 1
@@ -138,18 +146,22 @@ def traffic(path: Path, pairs):
             action = value("action").casefold()
             stat = rule_rows[rule]
             counts["Linhas vinculadas"] += 1
+            if method == "Nome único":
+                counts["Linhas vinculadas só pelo nome"] += 1
+                if not checked:
+                    counts["Linhas só pelo nome sem conferência completa de firewall"] += 1
             stat["Linhas"] += 1
             stat[method] += 1
             category = {"allow": "Allow", "deny": "Deny", "drop": "Drop"}.get(action, "Outras")
             stat[category] += 1
             update_interval(intervals.setdefault(rule, ["", ""]), time)
-            serial, vsys, sid, start = (value(k) for k in ("serial", "vsys", "session", "start"))
+            vsys, sid, start = (value(k) for k in ("vsys", "session", "start"))
             start = timestamp(start)
             if serial and vsys and sid.isdigit() and int(sid) > 0 and start:
                 session_keys[rule].add((serial, vsys, sid, start))
             else:
                 stat["Linhas sem chave de sessão"] += 1
-            flow_rows[(rule, action, *(value(k) for k in FLOW_FIELDS))] += 1
+            flow_rows[(rule, action, method, *(value(k) for k in FLOW_FIELDS))] += 1
 
     for rule, stat in rule_rows.items():
         stat["Sessões identificáveis"] = len(session_keys.get(rule, ()))

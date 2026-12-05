@@ -38,6 +38,7 @@ CLI_NAME = "panorama-cleanup"
 BUNDLE_ID = "br.panorama-cleanup.desktop"
 ARCHS = {"arm64", "x86_64"}
 PACKAGES = ("lxml", "openpyxl", "et_xmlfile", "defusedxml", "pyinstaller")
+TEST_PACKAGES = (*PACKAGES, "pytest")
 
 
 def git(*args):
@@ -92,7 +93,7 @@ def rosetta_available() -> bool:
 
 def smoke(app_bin: Path, cli: Path, arch: str | None) -> dict:
     """Fluxo completo pelo app empacotado, como a interface faz, sem cliques."""
-    from desktop_support import accept_result, atomic_json, new_session
+    from desktop_support import atomic_json, begin_step, finish_step, new_session, step_request
 
     prefix = ["arch", f"-{arch}"] if arch else []
     evidence = {"arch": arch or platform.machine(), "steps": []}
@@ -116,15 +117,17 @@ def smoke(app_bin: Path, cli: Path, arch: str | None) -> dict:
         env = dict(os.environ, PATH="/usr/bin:/bin:/usr/sbin:/sbin")  # PATH de app aberto pelo Finder
         for step in ("inventory", "analyze", "plan", "convert", "cleanup", "commands", "validate"):
             request = base / f"{step}.json"
-            atomic_json(request, {"step": step, "root": str(root), "keep_tags": True})
+            _, basis = begin_step(root, step, step)
+            atomic_json(request, step_request(root, step, step, basis))
             process = subprocess.run([*prefix, str(app_bin), "--engine", str(request)], timeout=300,
                                      env=env)
             result = json.loads(request.with_suffix(".result.json").read_text(encoding="utf-8"))
             if process.returncode or result["code"]:
                 raise RuntimeError(f"Etapa {step} falhou no pacote:\n"
                                    + request.with_suffix(".log").read_text(encoding="utf-8")[-4000:])
-            accept_result(state, step, result["run"], True)
-            atomic_json(root / "desktop-session.json", state)
+            state, accepted = finish_step(root, step, step, basis, result["run"], True)
+            if not accepted:
+                raise RuntimeError(f"Etapa {step} não foi registrada no projeto")
             evidence["steps"].append(step)
         cli_dir = next((root / "cli").iterdir())
         if not (cli_dir / "APROVADO").is_file():
@@ -173,10 +176,43 @@ def notices(directory: Path) -> None:
             shutil.copyfile(source, directory / name)
 
 
+def package_version(name: str) -> str:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "ausente"
+
+
+def source_fingerprint() -> str:
+    """Identifica a árvore testada: arquivos versionados e novos (não ignorados), Python e pacotes."""
+    names = subprocess.check_output(["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=ROOT)
+    h = hashlib.sha256(json.dumps([sys.version, {n: package_version(n) for n in TEST_PACKAGES}]).encode())
+    for name in sorted(set(names.split(b"\0")) - {b""}):
+        path = ROOT / os.fsdecode(name)
+        h.update(name + b"\0" + (sha256(path) if path.is_file() else "removido").encode() + b"\0")
+    return h.hexdigest()
+
+
 def source_tests(skip: bool) -> dict:
-    report = BUILD / "source-tests.xml"
-    if not skip:
+    report, record = BUILD / "source-tests.xml", BUILD / "source-tests.json"
+    fingerprint = source_fingerprint()
+    if skip:
+        try:
+            saved = json.loads(record.read_text(encoding="utf-8"))
+            valid = saved == {"fingerprint": fingerprint, "report_sha256": sha256(report)}
+        except (OSError, ValueError):
+            valid = False
+        if not valid:
+            raise RuntimeError("--skip-tests recusado: não há relatório de testes desta árvore de fontes. "
+                               "Rode o build sem --skip-tests.")
+    else:
+        record.unlink(missing_ok=True)
+        report.unlink(missing_ok=True)
         run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml", report])
+        if source_fingerprint() != fingerprint:
+            raise RuntimeError("Os fontes mudaram durante os testes. Rode o build novamente.")
+        record.write_text(json.dumps({"fingerprint": fingerprint, "report_sha256": sha256(report)}),
+                          encoding="utf-8")
     suites = ET.parse(report).getroot().iter("testsuite")
     suites = list(suites)
     out = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
@@ -184,7 +220,14 @@ def source_tests(skip: bool) -> dict:
     if out["failures"] or out["errors"]:
         raise RuntimeError("A suíte de testes tem falhas")
     out["skip_reasons"] = [n.get("message", "") for s in suites for n in s.iter("skipped")]
+    out["reused"], out["source_fingerprint"] = skip, fingerprint
     return out
+
+
+def check_sources_unchanged(tests: dict) -> None:
+    if source_fingerprint() != tests["source_fingerprint"]:
+        raise RuntimeError("Os fontes mudaram durante o empacotamento: os testes não valem para este build. "
+                           "Rode novamente.")
 
 
 def main() -> int:
@@ -197,11 +240,11 @@ def main() -> int:
     if not sysconfig.get_platform().endswith("universal2") or sys.version_info < (3, 10):
         raise SystemExit("Use o Python universal2 do python.org, 3.10 ou mais novo "
                          f"(atual: {sys.version.split()[0]} {sysconfig.get_platform()}).")
+    BUILD.mkdir(parents=True, exist_ok=True)
+    tests = source_tests(args.skip_tests)  # antes de apagar a distribuição anterior
     if DIST.exists():
         shutil.rmtree(DIST)
-    BUILD.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(parents=True)
-    tests = source_tests(args.skip_tests)
 
     common = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
               "--target-architecture", "universal2",
@@ -256,6 +299,7 @@ def main() -> int:
     shutil.copyfile(ROOT / "LICENSE", staging / "LICENSE.txt")
     notices(staging / "licencas")
     info["sha256"] = {CLI_NAME: sha256(cli), f"{APP_NAME}.app/Contents/MacOS/{APP_NAME}": sha256(app_bin)}
+    check_sources_unchanged(tests)  # depois da última leitura dos fontes
     (staging / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     shutil.copyfile(staging / "build-info.json", DIST / "build-info.json")
 
