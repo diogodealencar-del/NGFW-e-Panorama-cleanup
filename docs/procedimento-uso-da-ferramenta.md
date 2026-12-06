@@ -202,7 +202,7 @@ python -m panorama_cleanup apply --stage cleanup --keep-type tag \
   --input "$B" --plan "$(ultimo plan)" --from-run "$(ultimo apply)"
 ```
 
-- `--keep-type tag` mantém todas as tags. É a decisão padrão deste projeto (seção 6).
+- Nenhuma tag é excluída, com ou sem `--keep-type tag`: o plano nunca propõe a exclusão (seção 6). O parâmetro pode permanecer no comando; use `--keep-type` para outros tipos mantidos por decisão do usuário.
 - **XML final:** `output/xml/<run apply-cleanup>/<backup>.final.xml`.
 - **Relatórios:**
   - `unused-review.csv`: todos os candidatos, com a prova de cada um;
@@ -329,7 +329,7 @@ Estas decisões foram tomadas na primeira análise e valem como padrão. Mudar q
 
 | Tema | Padrão | Como é aplicado |
 |---|---|---|
-| Tags | Nenhuma tag é criada, alterada, movida ou excluída, nem adicionada a objetos ou regras | Plano nunca renomeia tags; `--keep-type tag` na Etapa 6; verificação na Etapa 8 |
+| Tags | Nenhuma tag é criada, alterada, movida ou excluída, nem adicionada a objetos ou regras | O plano nunca move, renomeia, consolida nem exclui tags; verificação na Etapa 8 |
 | Transparência | Valor efetivo idêntico por firewall | Simulação no plano, validação nas Etapas 5, 6 e 8 |
 | Objetos que sobrepõem Shared usados por definições de Shared | Ficam no DG | Decisão KEEP_LOCAL com motivo |
 | Descrições em consolidação | Vale a descrição do objeto mantido em Shared; a local é listada | Coluna `notes` em `deleted-objects.csv` — aceitar ou recusar no plano |

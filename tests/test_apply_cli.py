@@ -98,7 +98,7 @@ def test_cleanup_generates_final_xml(setup):
     out = newest()
     assert {p.name for p in out.iterdir()} == CLEANUP_REPORTS
     m = json.loads((out / "manifest.json").read_text())
-    assert m["status"] == "ok" and m["deleted"] == 18 and m["kept"] == 0
+    assert m["status"] == "ok" and m["deleted"] == 15 and m["kept"] == 0
     assert m["checks_passed"] == m["checks_total"]
     assert sha256_file(converted["path"]) == converted["sha256"]
     final = parse_backup(m["output_xml"]["path"])

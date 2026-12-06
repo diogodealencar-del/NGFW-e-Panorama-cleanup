@@ -140,7 +140,10 @@ Em cada estado, cada referência de regra é expandida até os valores finais em
 Regras de decisão:
 - **CONSOLIDATE:** só quando a cópia e o objeto mantido têm o mesmo tipo, as mesmas tags e a mesma expansão em cada contexto onde a cópia vale. A comparação é feita no contexto do consumidor, não no escopo de definição.
 - **RENAME_MOVE:** só quando toda referência ao objeto é confirmada e vem do próprio DG ou de descendentes. Se uma regra ou objeto de Shared usa o objeto por sobreposição, ele fica no DG (KEEP_LOCAL), porque renomeá-lo mudaria o valor nos firewalls.
-- **Tags:** nunca são renomeadas, alteradas, adicionadas ou removidas em objetos ou regras (requisito do usuário). Tags em conflito ficam no DG. `check_tag_invariant` recusa o plano se alguma operação tocar em tag.
+- **Tags:** nunca são renomeadas, alteradas, adicionadas ou removidas em objetos ou regras (requisito do usuário). Tags em conflito ficam no DG, e tags sem uso não são excluídas. `check_tag_invariant` recusa o plano se alguma operação tocar em tag.
+- **Filtros dinâmicos:** se o filtro de algum address group dinâmico não for interpretado (inclusive vazio, ausente, duplicado ou com elementos ou comentários dentro de `<filter>`), o PLAN termina com erro: sem interpretar o filtro não há como provar que os membros não mudam. O ANALYZE apenas avisa.
+- **Ordem das operações:** um grupo é criado depois dos seus membros, resolvidos pela cadeia de Device Groups (inclusive ancestrais) e, se o membro for consolidado, pela definição mantida; a exclusão segue a ordem inversa das dependências do XML.
+- **Cópia presa:** cópia consolidada com membro renomeado vai para Shared com nome próprio; se esse nome já existir, fica PENDING_DECISION.
 - **Exclusão:** um objeto de Shared marcado como não usado que passa a representar cópias unificadas não é excluído.
 
 ## D20. Descrições em consolidações
@@ -202,7 +205,7 @@ Conclusão: o XML final é o **modelo validado do estado de destino**, não um a
 - **Aprovação da geração:** os arquivos são gravados antes das verificações finais. Se todas as verificações bloqueantes passam, a geração grava `APROVADO` com o sha256 de cada `.tsv`; se alguma falha (ou a geração é interrompida por erro), grava `REPROVADO.txt` com os motivos. O `run-xmlapi.sh` recusa enviar (código 3) sem `APROVADO`, com `REPROVADO.txt` presente ou com `.tsv` alterado depois da geração. Os `.cli` não têm trava automática; o `00-LEIA-ME.md` manda conferir o `APROVADO`.
 - **Hierarquia no roteiro de push:** o `60-commit-e-push.md` descreve a hierarquia lida do backup (DGs aninhados listados com o pai; hierarquia desconhecida sinalizada), em vez de supor que todos os DGs são filhos diretos de Shared.
 - **Guarda de escrita:** todo arquivo de `cli/<run_id>/` passa por `safety.ensure_writable_target` antes de ser gravado (D2). Exceção: o `REPROVADO.txt`, que precisa ser gravado mesmo sobre um diretório parcial.
-- **Separação:** as exclusões de tags não utilizadas ficam em arquivo próprio (`41-...`), pendentes de decisão.
+- **Separação:** uma exclusão de tag iria para arquivo próprio (`41-...`), mas o plano não gera essa operação.
 - **Commit e push:** só documentados (`60-commit-e-push.md`), nunca nos arquivos executáveis. Isso é verificado na geração.
 
 ## D25. Conferência da CLI contra o guia oficial

@@ -18,8 +18,8 @@ Decisões:
 - PENDING_DECISION: permanece no Device Group até decisão do usuário.
 
 Tags (requisito do usuário, D17): nenhuma tag é adicionada, removida ou trocada
-em objetos ou regras. Tags nunca são renomeadas nem consolidadas com valores
-diferentes; objetos movidos levam exatamente as mesmas tags.
+em objetos ou regras. Tags nunca são movidas, renomeadas, consolidadas nem excluídas;
+objetos movidos levam exatamente as mesmas tags.
 """
 
 from __future__ import annotations
@@ -27,13 +27,13 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
-from panorama_cleanup.dependency_analyzer import Resolver
+from panorama_cleanup.dependency_analyzer import ANY_TYPE, Resolver, parse_tag_filter
 from panorama_cleanup.duplicate_analyzer import NAME_FAMILY
 from panorama_cleanup.effective_model import (
-    State, compare, compare_objects, objects_from_inventory, rule_refs_from_graph, used_contexts,
+    GROUP_MEMBER_TYPES, State, compare, compare_objects, objects_from_inventory, rule_refs_from_graph, used_contexts,
     with_changes,
 )
-from panorama_cleanup.errors import PanoramaCleanupError
+from panorama_cleanup.errors import AnalysisError, PanoramaCleanupError
 from panorama_cleanup.naming import conflict_name, valid_name
 from panorama_cleanup.xml_reader import SHARED
 
@@ -77,6 +77,10 @@ def _never_touch_label(object_type: str) -> str:
 # é uma suposição conservadora (nomes acima de 63 ficam PENDING_DECISION, nunca truncados).
 NAME_LIMIT = 63
 TAG_FIELDS = frozenset({"tag", "group-tag"})
+# Decisão padrão (D17): nenhuma tag é criada, movida ou excluída. Objetos que dependem de
+# uma tag de DG e iriam para Shared são mantidos pela verificação de dependências (a cópia
+# em Shared não resolveria a tag).
+TAG_KEPT = "decisão padrão: nenhuma tag é criada, movida ou excluída"
 
 RISK = {
     KEEP: "nenhum", KEEP_LOCAL: "nenhum", PENDING: "nenhum",
@@ -121,9 +125,39 @@ class Plan:
     localizations: list = field(default_factory=list)
 
 
+def check_dynamic_filters(inv) -> None:
+    """Interrompe o plano se algum filtro de address group dinâmico não for interpretado.
+
+    Sem interpretar o filtro, os modelos de antes e depois tratam o grupo como um valor
+    constante, e mover um address com tag poderia mudar os membros sem que nenhum
+    verificador acusasse (CLAUDE.md §19).
+    """
+    problems = []
+    for rec, el in zip(inv.records, inv.elements):
+        if rec.object_type != "address-group" or el.find("dynamic") is None:
+            continue
+        if len(el.findall("dynamic")) > 1 or len(el.findall("dynamic/filter")) > 1:
+            problems.append(f"{rec.name!r} ({rec.scope}): mais de um <dynamic> ou <filter>")
+            continue
+        # findtext devolve só o texto anterior ao primeiro filho (elemento ou comentário).
+        if any(len(f) for f in el.findall("dynamic/filter")):
+            problems.append(f"{rec.name!r} ({rec.scope}): <filter> com conteúdo além de texto")
+            continue
+        try:
+            parse_tag_filter(" ".join((el.findtext("dynamic/filter") or "").split()))
+        except ValueError as exc:
+            problems.append(f"{rec.name!r} ({rec.scope}): {exc}")
+    if problems:
+        raise AnalysisError(
+            f"Plano interrompido: {len(problems)} filtro(s) de address group dinâmico não "
+            "interpretado(s); não é possível provar que os membros não mudam: "
+            + "; ".join(problems))
+
+
 def build_plan(an, max_iterations: int = 50, forced_rename: frozenset = frozenset()) -> Plan:
     """forced_rename: cópias locais da fase 0; vão para Shared sempre com nome novo
     (nunca consolidadas no grupo de Shared de origem, cujo valor no DG elas assumem)."""
+    check_dynamic_filters(an.inventory)
     plan = _Planner(an, forced_rename).run(max_iterations)
     check_tag_invariant(an.inventory, plan)
     plan.descriptions = inherited_descriptions(an.inventory, plan.decisions)
@@ -172,9 +206,10 @@ def check_tag_invariant(inv, plan) -> None:
         if u["field"] in TAG_FIELDS:
             raise PlanError(f"Plano alteraria tag do objeto {inv.records[u['source']].xpath}")
     for key, d in plan.decisions.items():
-        if inv.records[key].object_type == "tag" and d.action in (MOVE, RENAME_MOVE, CONSOLIDATE):
-            raise PlanError(f"Plano moveria ou consolidaria a tag {inv.records[key].xpath} "
-                            f"({d.action}); tags não são criadas nem movidas")
+        if inv.records[key].object_type == "tag" and d.action in CHANGES:
+            raise PlanError(f"Plano moveria, consolidaria ou excluiria a tag "
+                            f"{inv.records[key].xpath} ({d.action}); tags não são criadas, "
+                            "movidas nem excluídas")
 
 
 class _Planner:
@@ -190,6 +225,8 @@ class _Planner:
             if ref.target >= 0:
                 self.inbound[ref.target].append(ref)
         self.demotions = []
+        # Cópias com membro renomeado: não podem voltar a ser consolidadas.
+        self.unconsolidatable = set()
         self.resolver = Resolver(self.inv)
         self.used = used_contexts(an.graph)
 
@@ -209,6 +246,8 @@ class _Planner:
                     decisions[i] = Decision(i, KEEP, SHARED, rec.name, -1,
                                             f"{_never_touch_label(rec.object_type)}: nunca "
                                             "excluído por não uso")
+                elif rec.object_type == "tag":
+                    decisions[i] = Decision(i, KEEP, SHARED, rec.name, -1, TAG_KEPT)
                 elif status == "UNUSED" and not (rec.recognized and rec.object_type in MOVABLE_TYPES):
                     # Mesma regra dos DGs: exclusão por não uso só para os tipos do escopo de
                     # saneamento (MOVABLE_TYPES). Outros tipos (ex.: region, dynamic-user-group)
@@ -233,15 +272,11 @@ class _Planner:
             elif status == "UNKNOWN":
                 decisions[i] = Decision(i, KEEP_LOCAL, rec.scope, rec.name, -1,
                                         "utilização UNKNOWN")
+            elif rec.object_type == "tag":
+                # Antes do ramo UNUSED: tag sem uso também não é excluída (D17).
+                decisions[i] = Decision(i, KEEP_LOCAL, rec.scope, rec.name, -1, TAG_KEPT)
             elif status == "UNUSED":
                 decisions[i] = Decision(i, DELETE_UNUSED, "", "", -1, usage[i].reason)
-            elif rec.object_type == "tag":
-                # Decisão padrão (D17): nenhuma tag é criada, movida ou excluída. Objetos
-                # que dependem dela e iriam para Shared são mantidos pela verificação de
-                # dependências (a cópia em Shared não resolveria a tag).
-                decisions[i] = Decision(i, KEEP_LOCAL, rec.scope, rec.name, -1,
-                                        "tags não são movidas para Shared (decisão padrão: "
-                                        "nenhuma tag é criada, movida ou excluída)")
 
         for (family, name), indexes in sorted(groups.items()):
             pending = [i for i in indexes if i not in decisions]
@@ -329,6 +364,9 @@ class _Planner:
         - nome novo já usado por objeto de Shared de valor idêntico: CONSOLIDATE nele;
         - nome novo já planejado para outra cópia de valor idêntico: CONSOLIDATE nela;
         - nome novo já usado por objeto de valor diferente: PENDING_DECISION.
+
+        Cópia que não pode ser consolidada (membro renomeado) fica PENDING_DECISION quando
+        o nome novo já existe, mesmo com valor idêntico.
         """
         taken = defaultdict(dict)   # família -> nome -> chave do objeto existente
         for k, r in enumerate(self.inv.records):
@@ -348,6 +386,12 @@ class _Planner:
                 out[key] = Decision(key, KEEP_LOCAL, rec.scope, rec.name, -1, blocked)
                 continue
             rep = planned[family].get(d.new_name)
+            existing = taken[family].get(d.new_name)
+            if key in self.unconsolidatable and (rep is not None or existing is not None):
+                out[key] = Decision(key, PENDING, rec.scope, rec.name, -1,
+                                    f"nome {d.new_name!r} já existe ou já está planejado, e a "
+                                    "cópia tem membro renomeado; definir nome manualmente")
+                continue
             if rep is not None:
                 if self._same(key, rep):
                     out[key] = Decision(key, CONSOLIDATE, SHARED, d.new_name, rep,
@@ -357,7 +401,6 @@ class _Planner:
                     out[key] = Decision(key, PENDING, rec.scope, rec.name, -1,
                                         f"nome {d.new_name!r} já planejado para valor diferente")
                 continue
-            existing = taken[family].get(d.new_name)
             if existing is not None:
                 er = self.inv.records[existing]
                 if (er.scope == SHARED and decisions[existing].action == KEEP
@@ -474,6 +517,7 @@ class _Planner:
             stuck = sorted({u["source"] for u in object_updates.values()
                             if decisions[u["source"]].action == CONSOLIDATE})
             if stuck:
+                self.unconsolidatable.update(stuck)
                 for k in stuck:
                     decisions[k] = self._rename(k, "membro renomeado; a cópia não pode ser "
                                                    "consolidada no objeto de mesmo nome")
@@ -562,17 +606,22 @@ TYPE_ORDER = ("tag", "address", "service", "application", "application-filter", 
 def operation_sequence(inv, plan) -> list:
     """Operações em ordem executável: dependências antes dos dependentes."""
     decisions = plan.decisions
-    level = _group_levels(inv)
     rank = {t: n for n, t in enumerate(TYPE_ORDER)}
+    # Criação: dependências como ficarão em Shared (membro consolidado = objeto mantido).
+    # Exclusão: dependências como estão no XML (quem referencia sai primeiro).
+    consolidated = {k: d.target for k, d in decisions.items()
+                    if d.action == CONSOLIDATE and d.target >= 0}
+    created_level, level = _group_levels(inv, consolidated), _group_levels(inv)
 
-    def order(key):
+    def order(key, levels=level):
         rec = inv.records[key]
-        return (rank.get(rec.object_type, len(rank)), level.get(key, 0), rec.scope, rec.name)
+        return (rank.get(rec.object_type, len(rank)), levels.get(key, 0), rec.scope, rec.name)
 
     ops = []
     for item in sorted(plan.localizations, key=lambda x: (x["object_type"], x["name"], x["dg"])):
         ops.append((0, "CREATE_LOCAL_COPY", item["key"], item))
-    for key in sorted((k for k, d in decisions.items() if d.action in (MOVE, RENAME_MOVE)), key=order):
+    for key in sorted((k for k, d in decisions.items() if d.action in (MOVE, RENAME_MOVE)),
+                      key=lambda k: order(k, created_level)):
         ops.append((1, "CREATE_SHARED", key, decisions[key]))
     for item in plan.descriptions:
         ops.append((1, "SET_DESCRIPTION", item["target"], item))
@@ -596,9 +645,13 @@ def operation_sequence(inv, plan) -> list:
     return ops
 
 
-def _group_levels(inv) -> dict:
-    """Profundidade de aninhamento: grupo que contém grupo vem depois."""
-    by_scope_name = {(r.scope, r.name): i for i, r in enumerate(inv.records)}
+def _group_levels(inv, replaced=None) -> dict:
+    """Profundidade de aninhamento: grupo que contém grupo vem depois.
+
+    Os membros são resolvidos pela cadeia do escopo (DG, DGs ancestrais e Shared).
+    replaced: {chave: chave} de objetos cuja definição passa a ser a de outro.
+    """
+    resolver, replaced = Resolver(inv), replaced or {}
     memo = {}
 
     def depth(i, seen=()):
@@ -607,9 +660,10 @@ def _group_levels(inv) -> dict:
         rec = inv.records[i]
         if i in seen or not rec.members:
             return 0
-        children = [by_scope_name.get((rec.scope, m), by_scope_name.get((SHARED, m)))
-                    for m in rec.members]
-        memo[i] = 1 + max([depth(c, seen + (i,)) for c in children if c is not None] or [0])
+        types = GROUP_MEMBER_TYPES.get(rec.object_type, ANY_TYPE)
+        children = [replaced.get(c, c) for m in rec.members
+                    for c in resolver.resolve(m, types, rec.scope)[1]]
+        memo[i] = 1 + max([depth(c, seen + (i,)) for c in children] or [0])
         return memo[i]
 
     return {i: depth(i) for i in range(len(inv.records))}
