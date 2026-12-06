@@ -7,7 +7,7 @@ from panorama_cleanup.generate_cli import (
     ApiOp, CommandError, build_api_ops, cli_commands, same_config, simulate_xmlapi, xpath_tokens,
 )
 from tests.test_cleanup import converted
-from tests.conftest import FIXTURES
+from tests.conftest import FIXTURES, needs_bash
 
 DG = "/config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG-RJ']"
 
@@ -97,13 +97,14 @@ def test_api_ops_reproduce_converted_and_final():
     assert not same_config(simulate_xmlapi(original, api[:-1]), final)
 
 
+@needs_bash
 def test_runner_dry_run_sends_nothing(tmp_path):
     from panorama_cleanup.generate_cli import RUNNER
 
     runner = tmp_path / "run-xmlapi.sh"
-    runner.write_text(RUNNER)
+    runner.write_text(RUNNER, encoding="utf-8")
     tsv = tmp_path / "ops.tsv"
-    tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tdelete\t/config/shared/address/entry[@name='X']\t\n")
+    tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tdelete\t/config/shared/address/entry[@name='X']\t\n", encoding="utf-8")
     result = subprocess.run(["bash", str(runner), str(tsv)], capture_output=True, text=True,
                             env={"PATH": "/usr/bin:/bin"})
     assert result.returncode == 0
@@ -196,17 +197,17 @@ def _runner_env(tmp_path, approve=True, reject=False):
 
     gen_dir = tmp_path / "gen"
     gen_dir.mkdir()
-    (gen_dir / "run-xmlapi.sh").write_text(RUNNER)
+    (gen_dir / "run-xmlapi.sh").write_text(RUNNER, encoding="utf-8")
     tsv = gen_dir / "10-fase1.tsv"
-    tsv.write_text(TSV)
+    tsv.write_text(TSV, encoding="utf-8")
     if approve:
         digest = hashlib.sha256(tsv.read_bytes()).hexdigest()
-        (gen_dir / APPROVAL_FILE).write_text(f"# comentário\n{digest}  {tsv.name}\n")
+        (gen_dir / APPROVAL_FILE).write_text(f"# comentário\n{digest}  {tsv.name}\n", encoding="utf-8")
     if reject:
-        (gen_dir / REJECTION_FILE).write_text("reprovado\n")
+        (gen_dir / REJECTION_FILE).write_text("reprovado\n", encoding="utf-8")
     fake = tmp_path / "bin"
     fake.mkdir()
-    (fake / "curl").write_text(FAKE_CURL)
+    (fake / "curl").write_text(FAKE_CURL, encoding="utf-8")
     (fake / "curl").chmod(0o755)
     env = {"PATH": f"{fake}:/usr/bin:/bin", "FAKE_DIR": str(tmp_path), "CONFIRM_EXECUTE": "yes",
            "PANORAMA_HOST": "panorama.invalid", "PANORAMA_API_KEY": "CHAVE-FICTICIA-123"}
@@ -218,16 +219,18 @@ def _run(gen_dir, tsv, env):
                           capture_output=True, text=True, env=env)
 
 
+@needs_bash
 def test_runner_sends_approved_file_and_key_never_in_argv(tmp_path):
     gen_dir, tsv, env = _runner_env(tmp_path)
     result = _run(gen_dir, tsv, env)
     assert result.returncode == 0, result.stderr
     assert "Concluído: 2 de 2" in result.stdout  # o curl não consumiu o stdin do laço
-    argv = (tmp_path / "argv.log").read_text()
+    argv = (tmp_path / "argv.log").read_text(encoding="utf-8")
     assert "CHAVE-FICTICIA-123" not in argv
-    assert (tmp_path / "headers.log").read_text().splitlines() == ["X-PAN-KEY: CHAVE-FICTICIA-123"] * 2
+    assert (tmp_path / "headers.log").read_text(encoding="utf-8").splitlines() == ["X-PAN-KEY: CHAVE-FICTICIA-123"] * 2
 
 
+@needs_bash
 @pytest.mark.parametrize("approve, reject, tamper", [
     (False, False, False),   # sem APROVADO
     (True, True, False),     # REPROVADO.txt presente
@@ -236,13 +239,14 @@ def test_runner_sends_approved_file_and_key_never_in_argv(tmp_path):
 def test_runner_refuses_without_valid_approval(tmp_path, approve, reject, tamper):
     gen_dir, tsv, env = _runner_env(tmp_path, approve=approve, reject=reject)
     if tamper:
-        tsv.write_text(TSV + "3\t1\tdelete\t/config/shared/address/entry[@name='Z']\t\n")
+        tsv.write_text(TSV + "3\t1\tdelete\t/config/shared/address/entry[@name='Z']\t\n", encoding="utf-8")
     result = _run(gen_dir, tsv, env)
     assert result.returncode == 3
     assert "RECUSADO" in result.stderr
     assert not (tmp_path / "argv.log").exists()  # nada foi enviado
 
 
+@needs_bash
 def test_runner_dry_run_refused_when_rejected(tmp_path):
     gen_dir, tsv, env = _runner_env(tmp_path, reject=True)
     env.pop("CONFIRM_EXECUTE")
@@ -308,15 +312,15 @@ def test_commit_or_push_lines_detects_commit_all_and_push(tmp_path):
     from panorama_cleanup.generate_cli import commit_or_push_lines
 
     ok_tsv = tmp_path / "10.tsv"
-    ok_tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tset\t/config/shared/address\t<x/>\n")
+    ok_tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tset\t/config/shared/address\t<x/>\n", encoding="utf-8")
     ok_cli = tmp_path / "10.cli"
     ok_cli.write_text("# commit não é executado aqui\nset shared address X ip-netmask 198.51.100.11\n"
-                      "set shared address X description \"commit later\"\n")
+                      "set shared address X description \"commit later\"\n", encoding="utf-8")
     assert commit_or_push_lines({"10.tsv": ok_tsv, "10.cli": ok_cli}) == []
     for text in ("commit\n", "commit-all shared-policy device-group DG\n", "push\n", "  Commit force\n"):
         bad = tmp_path / "x.cli"
-        bad.write_text(text)
+        bad.write_text(text, encoding="utf-8")
         assert commit_or_push_lines({"x.cli": bad}), text
     bad_tsv = tmp_path / "x.tsv"
-    bad_tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tcommit\t\t\n")
+    bad_tsv.write_text("seq\tphase\taction\txpath\telement\n1\t1\tcommit\t\t\n", encoding="utf-8")
     assert commit_or_push_lines({"x.tsv": bad_tsv})

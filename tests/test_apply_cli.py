@@ -47,7 +47,7 @@ def test_apply_writes_new_xml_and_keeps_original(setup):
     out = newest()
     assert {p.name for p in out.iterdir()} == APPLY_REPORTS
     assert tree_snapshot(project.input_dir) == before and sha256_file(backup) == digest
-    m = json.loads((out / "manifest.json").read_text())
+    m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert m["status"] == "ok" and m["phase_4_executed"] is False
     assert m["checks_passed"] == m["checks_total"]
     xml = m["output_xml"]["path"]
@@ -59,9 +59,9 @@ def test_apply_writes_new_xml_and_keeps_original(setup):
 def test_apply_refuses_tampered_plan(setup):
     _, backup, config, plan, _ = setup
     path = plan / "plan.json"
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     data["operations"][0]["new_name"] = "OUTRO"
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     assert run_apply(config, backup, plan) == EXIT_ERROR
 
 
@@ -93,11 +93,11 @@ def test_cleanup_generates_final_xml(setup):
     project, backup, config, plan, newest = setup
     assert run_apply(config, backup, plan) == EXIT_OK
     convert_run = newest()
-    converted = json.loads((convert_run / "manifest.json").read_text())["output_xml"]
+    converted = json.loads((convert_run / "manifest.json").read_text(encoding="utf-8"))["output_xml"]
     assert run_cleanup(config, backup, plan, convert_run) == EXIT_OK
     out = newest()
     assert {p.name for p in out.iterdir()} == CLEANUP_REPORTS
-    m = json.loads((out / "manifest.json").read_text())
+    m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert m["status"] == "ok" and m["deleted"] == 15 and m["kept"] == 0
     assert m["checks_passed"] == m["checks_total"]
     assert sha256_file(converted["path"]) == converted["sha256"]
@@ -121,7 +121,7 @@ def test_cleanup_refuses_tampered_converted_xml(setup):
     _, backup, config, plan, newest = setup
     assert run_apply(config, backup, plan) == EXIT_OK
     convert_run = newest()
-    path = json.loads((convert_run / "manifest.json").read_text())["output_xml"]["path"]
+    path = json.loads((convert_run / "manifest.json").read_text(encoding="utf-8"))["output_xml"]["path"]
     with open(path, "ab") as fh:
         fh.write(b"\n")
     assert run_cleanup(config, backup, plan, convert_run) == EXIT_ERROR
@@ -146,7 +146,7 @@ def full_chain(setup):
     assert main(["--config", config, "apply", "--stage", "cleanup", "--keep-type", "tag",
                  "--input", str(backup), "--plan", str(plan), "--from-run", str(convert_run)]) == EXIT_OK
     cleanup_run = newest()
-    final = json.loads((cleanup_run / "manifest.json").read_text())["output_xml"]["path"]
+    final = json.loads((cleanup_run / "manifest.json").read_text(encoding="utf-8"))["output_xml"]["path"]
     return project, backup, config, plan, convert_run, cleanup_run, final, newest
 
 
@@ -154,7 +154,7 @@ def test_validate_approves_final(full_chain):
     project, backup, config, plan, convert_run, cleanup_run, final, newest = full_chain
     assert run_validate(config, backup, final, plan, convert_run, cleanup_run) == EXIT_OK
     out = newest()
-    m = json.loads((out / "manifest.json").read_text())
+    m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert m["result"] == "APROVADO" and m["checks_passed"] == m["checks_total"]
     assert (out / "validation-report.html").is_file()
 

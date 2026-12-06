@@ -1,4 +1,7 @@
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,6 +10,22 @@ from panorama_cleanup.config import load_settings
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = PROJECT_ROOT / "tests" / "fixtures" / "xml"
+
+
+
+def _posix_bash_works() -> bool:
+    """bash POSIX utilizável. No Windows, o `bash` do PATH costuma ser o stub do WSL (sem
+    distribuição, saída em UTF-16), e o runner não foi executado nesse sistema (CLAUDE.md §21)."""
+    if sys.platform == "win32" or not shutil.which("bash"):
+        return False
+    try:
+        out = subprocess.run(["bash", "-c", "echo ok"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0 and out.stdout.strip() == "ok"
+
+
+needs_bash = pytest.mark.skipif(not _posix_bash_works(), reason="exige bash POSIX (não executado no Windows)")
 
 SETTINGS = {
     "paths": {

@@ -35,7 +35,7 @@ class DesktopSafetyTests(unittest.TestCase):
             cleanup = base / "cleanup"
             cleanup.mkdir()
             final = base / "final com espaços.xml"
-            (cleanup / "manifest.json").write_text(json.dumps({"output_xml": {"path": str(final)}}))
+            (cleanup / "manifest.json").write_text(json.dumps({"output_xml": {"path": str(final)}}), encoding="utf-8")
             state = {"input": "source.xml", "runs": {"plan": "p", "convert": "c", "cleanup": str(cleanup)}}
             args = build_args("validate", base, state)
             self.assertIn(str(final), args)
@@ -60,7 +60,7 @@ class DesktopSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
             source = base / "source.xml"
-            source.write_text("<config/>")
+            source.write_text("<config/>", encoding="utf-8")
             root, state = new_session(source, base / "project")
             state["runs"]["inventory"] = str(base / "outside")
             (root / "desktop-session.json").write_text(json.dumps(state), encoding="utf-8")
@@ -78,7 +78,7 @@ class DesktopPlatformTests(unittest.TestCase):
         with mock.patch.object(sys, "platform", "darwin"), \
                 mock.patch.object(subprocess, "run") as run:
             desktop.open_path(Path("/tmp/pasta com espaço"))
-        run.assert_called_once_with(["open", "/tmp/pasta com espaço"], check=False)
+        run.assert_called_once_with(["open", str(Path("/tmp/pasta com espaço"))], check=False)
 
     def test_commands_preflight_finds_system_bash_with_minimal_path(self):
         import os
@@ -93,10 +93,10 @@ class DesktopPlatformTests(unittest.TestCase):
             root = Path(folder)
             inv = root / "inv"
             inv.mkdir()
-            (inv / "manifest.json").write_text(json.dumps({"panos_version": "11.1.0"}))
+            (inv / "manifest.json").write_text(json.dumps({"panos_version": "11.1.0"}), encoding="utf-8")
             guide = root / "docs" / "referencias" / "pan-os-11.1" / "ngfw-cli.md"
             guide.parent.mkdir(parents=True)
-            guide.write_text("guia")
+            guide.write_text("guia", encoding="utf-8")
             with mock.patch.dict(os.environ, {"PATH": "/nao-existe"}):
                 command_preflight(root, {"runs": {"inventory": str(inv)}})
                 self.assertTrue(os.environ["PATH"].startswith("/bin"))
