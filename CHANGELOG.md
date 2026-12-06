@@ -2,7 +2,7 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
-## [Não publicada] 0.3.3
+## [0.3.3] - 2026-12-06
 
 ### Segurança e integridade
 - Nenhuma tag é criada, movida, renomeada, consolidada nem excluída pelo planejador, com ou sem `--keep-type`; o plano é recusado se alguma operação tocar em tag.
