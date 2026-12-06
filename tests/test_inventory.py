@@ -132,7 +132,7 @@ def test_duplicate_name_in_same_scope_warned(tmp_path):
       <devices><entry name="localhost.localdomain"/></devices>
       <shared><address>
         <entry name="A"><ip-netmask>198.51.100.11</ip-netmask></entry>
-        <entry name="A"><ip-netmask>2.2.2.2</ip-netmask></entry>
+        <entry name="A"><ip-netmask>198.51.100.22</ip-netmask></entry>
       </address></shared></config>""", encoding="utf-8")
     inv = build_inventory(parse_backup(path))
     assert len(inv.records) == 2

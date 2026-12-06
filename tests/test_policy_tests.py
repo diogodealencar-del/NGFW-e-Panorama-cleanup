@@ -18,9 +18,9 @@ PATTERNS = {
 
 def test_ops_check_accepts_documented_subsets():
     lines = ["test security-policy-match destination 192.0.2.1",
-             "test security-policy-match from trust to untrust source 198.51.100.11 destination 2.2.2.2 "
+             "test security-policy-match from trust to untrust source 198.51.100.11 destination 198.51.100.22 "
              "destination-port 443 protocol 6 application ssl",
-             "test nat-policy-match from any to any destination 2.2.2.2"]
+             "test nat-policy-match from any to any destination 198.51.100.22"]
     assert all(ok for _, ok in check_ops_lines(lines, PATTERNS))
 
 

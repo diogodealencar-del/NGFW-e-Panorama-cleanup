@@ -1,0 +1,31 @@
+# Changelog
+
+Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
+
+## [Não publicada] 0.3.3
+
+### Segurança e integridade
+- Nenhuma tag é criada, movida, renomeada, consolidada nem excluída pelo planejador, com ou sem `--keep-type`; o plano é recusado se alguma operação tocar em tag.
+- O PLAN é interrompido quando o filtro de um address group dinâmico não é interpretado (vazio, ausente, duplicado ou com conteúdo além de texto).
+- A criação em Shared segue a ordem das dependências (membros em Device Groups ancestrais ou consolidados vêm antes do grupo).
+- Cópia local que não pode ser consolidada porque um membro é renomeado fica `PENDING_DECISION` quando o nome novo já existe, em vez de entrar em laço.
+- O verificador independente de regras passa a distinguir os bits de host de `ip-netmask`.
+- O decorador de manifest só converte em erro de análise a falha de leitura do próprio manifest; defeito de programação propaga com o traceback.
+
+### Uso e projeto
+- Instalação sem o clone (não editável) passa a funcionar com `--workdir`: a configuração padrão vai dentro do pacote. O guia oficial de CLI continua dependendo da pasta `docs/referencias/` do clone.
+- Procedimentos por sistema (macOS, Linux, Windows) e suporte ao Codex (`AGENTS.md` e skill em `.agents/`).
+- Correções do vínculo de tráfego e app.
+- CI no GitHub Actions (Linux, macOS e, informativos, Windows e Python 3.9), varredura de higiene do repositório público, `SECURITY.md`, `CONTRIBUTING.md` e modelos de issue e PR.
+
+### Documentação
+- Sem contagem fixa de verificações; descrição local nas consolidações, importação do XML final e tabela de módulos atualizadas; sem estatísticas nem datas de ambiente específico.
+
+## [0.3.2]
+- Nome `NOME_DG` para objetos em conflito, revisões independentes, app macOS e dados fictícios.
+
+## [0.3.0]
+- Nome por valor, herança de descrição, fase 0 (cópias locais de grupos de Shared) e verificador independente de regras.
+
+## [0.2.5]
+- Corrige a atualização de membro em grupo local sem uso e verifica os grupos remanescentes.

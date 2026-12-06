@@ -184,7 +184,7 @@ def test_unknown_hierarchy(tmp_path):
         <post-rulebase><security><rules><entry name="R"><destination><member>S</member></destination>
         </entry></rules></security></post-rulebase>
       </entry></device-group></entry></devices>
-      <shared><address><entry name="S"><ip-netmask>2.2.2.2</ip-netmask></entry></address></shared>
+      <shared><address><entry name="S"><ip-netmask>198.51.100.22</ip-netmask></entry></address></shared>
       </config>""", encoding="utf-8")
     an = run_analysis(parse_backup(path))
     status = {(r.scope, r.name): an.usage[i] for i, r in enumerate(an.inventory.records)}

@@ -10,6 +10,9 @@ from panorama_cleanup.errors import ConfigError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SETTINGS_FILE = PROJECT_ROOT / "config" / "settings.json"
+# Cópia dos mesmos valores dentro do pacote: usada só quando não há clone (instalação não
+# editável) e o usuário não passou --config. Mantida igual a config/settings.json por teste.
+BUNDLED_SETTINGS_FILE = Path(__file__).resolve().parent / "default_settings.json"
 
 PATH_KEYS = ("input", "reports", "xml_output", "cli", "rollback", "logs")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
@@ -41,6 +44,12 @@ class Settings:
 def load_settings(path: Path = DEFAULT_SETTINGS_FILE, root: Path | None = None) -> Settings:
     """Lê settings.json. Chaves ausentes ou desconhecidas são erro, não default silencioso."""
     path = Path(path)
+    if path == DEFAULT_SETTINGS_FILE and not path.exists():
+        if not root:
+            raise ConfigError(
+                "Instalação sem o clone do projeto: informe a pasta de trabalho com --workdir "
+                "(ou a variável PANORAMA_CLEANUP_HOME). A ferramenta não grava dentro do pacote instalado.")
+        path = BUNDLED_SETTINGS_FILE
     root = Path(root).expanduser().resolve() if root else path.resolve().parent.parent
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

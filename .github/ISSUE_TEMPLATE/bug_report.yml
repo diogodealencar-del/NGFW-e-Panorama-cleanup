@@ -1,0 +1,46 @@
+name: Defeito
+description: A ferramenta falhou, gerou um plano incorreto ou uma validação enganosa
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Não anexe backups reais, relatórios nem logs de um ambiente de cliente.** Eles podem trazer nomes, IPs e regras. Reproduza com um XML fictício mínimo (ver `tests/fixtures/xml/`) ou descreva a estrutura sem os valores.
+  - type: input
+    id: versao
+    attributes:
+      label: Versão da ferramenta (`panorama-cleanup --version`)
+    validations: {required: true}
+  - type: input
+    id: ambiente
+    attributes:
+      label: Sistema e Python
+      placeholder: macOS 15, Python 3.12
+    validations: {required: true}
+  - type: input
+    id: panos
+    attributes:
+      label: Versão do PAN-OS indicada no backup
+  - type: dropdown
+    id: etapa
+    attributes:
+      label: Etapa ou modo
+      options: [inventory, analyze, plan, apply (convert), apply (cleanup), plan (commands), validate, compare, desktop, skill/agente]
+    validations: {required: true}
+  - type: textarea
+    id: esperado
+    attributes:
+      label: O que você esperava e o que aconteceu
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: Como reproduzir (com dados fictícios)
+    validations: {required: true}
+  - type: checkboxes
+    id: confirmacao
+    attributes:
+      label: Confirmações
+      options:
+        - label: Não incluí dados de cliente (nomes, IPs reais, domínios, seriais, regras)
+          required: true

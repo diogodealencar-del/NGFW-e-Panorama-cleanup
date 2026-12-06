@@ -98,7 +98,7 @@ def test_dynamic_group_varies_when_dg_has_tagged_address(tmp_path):
     path = tmp_path / "v.xml"
     path.write_text("""<config version="11.1.0"><devices><entry name="localhost.localdomain">
       <device-group><entry name="DG-A"><address>
-        <entry name="LOCAL-PROD"><ip-netmask>9.9.9.9</ip-netmask><tag><member>PROD</member></tag></entry>
+        <entry name="LOCAL-PROD"><ip-netmask>198.51.100.99</ip-netmask><tag><member>PROD</member></tag></entry>
       </address></entry></device-group></entry></devices>
       <readonly><devices><entry name="localhost.localdomain"><device-group><entry name="DG-A"/>
       </device-group></entry></devices></readonly>

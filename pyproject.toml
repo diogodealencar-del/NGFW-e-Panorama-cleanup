@@ -25,6 +25,9 @@ panorama-cleanup = "panorama_cleanup.cli:main"
 [tool.setuptools.packages.find]
 include = ["panorama_cleanup*"]
 
+[tool.setuptools.package-data]
+panorama_cleanup = ["default_settings.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

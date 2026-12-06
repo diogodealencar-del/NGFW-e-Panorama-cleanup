@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Testes (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    # Windows e Python 3.9 ainda não foram executados pelo projeto: o resultado aparece,
+    # mas não bloqueia o merge até a primeira rodada confirmar que passam.
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.12", experimental: false}
+          - {os: macos-latest, python: "3.12", experimental: false}
+          - {os: ubuntu-24.04, python: "3.9", experimental: true}
+          - {os: windows-latest, python: "3.12", experimental: true}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Instalar
+        run: python -m pip install -e ".[dev]"
+      - name: Versão
+        run: python -m panorama_cleanup --version
+      - name: Testes
+        run: python -m pytest -q
+      - name: Skills em dia com as fontes
+        run: python scripts/build_skill.py --check
+
+  higiene:
+    name: Higiene do repositório público
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Nenhum IPv4 público fora das faixas de documentação
+        run: python scripts/check_public_repo.py

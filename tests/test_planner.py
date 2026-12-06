@@ -132,7 +132,7 @@ def test_shared_objects_kept_or_deleted(deps):
 def test_conflict_between_dgs_renames_each(write):
     path = write(panorama({
         "DG-A": "<address>" + addr("X", "198.51.100.11") + "</address>" + rule("RA", "X"),
-        "DG-B": "<address>" + addr("X", "2.2.2.2") + "</address>" + rule("RB", "X"),
+        "DG-B": "<address>" + addr("X", "198.51.100.22") + "</address>" + rule("RB", "X"),
     }))
     an, plan = analyze(path)
     assert decision(an, plan, "DG-A", "X").new_name == "X_DG-A"
@@ -156,9 +156,9 @@ def test_identical_copies_across_dgs_consolidate_into_one(write):
 
 def test_name_collision_is_pending(write):
     path = write(panorama({
-        "DG-A": "<address>" + addr("X", "198.51.100.11") + addr("X_DG-A", "3.3.3.3") + "</address>"
+        "DG-A": "<address>" + addr("X", "198.51.100.11") + addr("X_DG-A", "198.51.100.33") + "</address>"
                 + rule("RA", "X", "X_DG-A"),
-    }, shared="<address>" + addr("X", "2.2.2.2") + "</address>"))
+    }, shared="<address>" + addr("X", "198.51.100.22") + "</address>"))
     an, plan = analyze(path)
     d = decision(an, plan, "DG-A", "X")
     assert d.action == PENDING and "já existe" in d.reason
@@ -168,7 +168,7 @@ def test_name_too_long_is_pending(write):
     long_name = "N" * 60
     path = write(panorama({
         "DG-A": "<address>" + addr(long_name, "198.51.100.11") + "</address>" + rule("RA", long_name),
-    }, shared="<address>" + addr(long_name, "2.2.2.2") + "</address>"))
+    }, shared="<address>" + addr(long_name, "198.51.100.22") + "</address>"))
     an, plan = analyze(path)
     d = decision(an, plan, "DG-A", long_name)
     assert d.action == PENDING and "acima de 63" in d.reason
@@ -178,7 +178,7 @@ def test_local_group_member_updated_in_place(write):
     path = write(panorama({
         "DG-A": "<address>" + addr("X", "198.51.100.11") + "</address>"
                 "<address-group><entry name=\"G\"><static><member>X</member></static></entry></address-group>",
-    }, shared="<address>" + addr("X", "9.9.9.9") + addr("Y", "198.51.100.88") + "</address>"
+    }, shared="<address>" + addr("X", "198.51.100.99") + addr("Y", "198.51.100.88") + "</address>"
               "<address-group><entry name=\"G\"><static><member>Y</member></static></entry></address-group>"
               + rule("RS", "G", rulebase="pre-rulebase")))
     an, plan = analyze(path)
@@ -196,7 +196,7 @@ def test_moved_group_copy_gets_renamed_member(write):
         "DG-A": "<address>" + addr("X", "198.51.100.11") + "</address>"
                 "<address-group><entry name=\"G\"><static><member>X</member></static></entry></address-group>"
                 + rule("RA", "G"),
-    }, shared="<address>" + addr("X", "9.9.9.9") + "</address>"))
+    }, shared="<address>" + addr("X", "198.51.100.99") + "</address>"))
     an, plan = analyze(path)
     assert decision(an, plan, "DG-A", "G").action == MOVE
     (u,) = plan.object_updates
@@ -230,7 +230,7 @@ def test_move_requires_tag_in_shared(write):
         "DG-A": "<tag><entry name=\"LOCAL\"><color>color1</color></entry></tag>"
                 "<address>" + addr("A1", "198.51.100.11", ("LOCAL",)) + "</address>" + rule("RA", "A1"),
         "DG-B": "<tag><entry name=\"LOCAL\"><color>color2</color></entry></tag>"
-                "<address>" + addr("B1", "2.2.2.2", ("LOCAL",)) + "</address>" + rule("RB", "B1"),
+                "<address>" + addr("B1", "198.51.100.22", ("LOCAL",)) + "</address>" + rule("RB", "B1"),
     }))
     an, plan = analyze(path)
     assert decision(an, plan, "DG-A", "LOCAL", "tag").action == KEEP_LOCAL
@@ -307,7 +307,7 @@ def test_consolidation_compares_value_in_consumer_context(write):
     # Iguais no próprio escopo, diferentes nos firewalls do DG: o grupo de Shared
     # resolveria o membro M para a cópia local de M no DG-A.
     path = write(panorama({
-        "DG-A": "<address>" + addr("N", "198.51.100.11") + addr("M", "2.2.2.2") + "</address>"
+        "DG-A": "<address>" + addr("N", "198.51.100.11") + addr("M", "198.51.100.22") + "</address>"
                 "<address-group><entry name=\"G\"><static><member>N</member></static></entry>"
                 "</address-group>" + rule("RA", "G", "M"),
     }, shared="<address>" + addr("M", "198.51.100.11") + "</address>"

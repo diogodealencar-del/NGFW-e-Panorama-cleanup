@@ -84,10 +84,10 @@ CASES = [
      .__setattr__("text", "NAT-TARGET"),
      "nenhuma alteração não autorizada em campos de regra"),
     ("alterar valor de objeto movido",
-     lambda t: one(t, "/config/shared/address/entry[@name='NAT-TARGET']/ip-netmask").__setattr__("text", "9.9.9.9"),
+     lambda t: one(t, "/config/shared/address/entry[@name='NAT-TARGET']/ip-netmask").__setattr__("text", "198.51.100.99"),
      "cada objeto do original tem o destino previsto no plano"),
     ("alterar objeto mantido",
-     lambda t: one(t, "/config/shared/address/entry[@name='DNS-SHARED']/ip-netmask").__setattr__("text", "9.9.9.9"),
+     lambda t: one(t, "/config/shared/address/entry[@name='DNS-SHARED']/ip-netmask").__setattr__("text", "198.51.100.99"),
      "valor efetivo de cada referência de regra idêntico em cada firewall"),
     ("objeto extra",
      lambda t: one(t, "/config/shared/address").append(
