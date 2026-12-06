@@ -255,9 +255,14 @@ def summary(result: EquivalenceResult) -> str:
 
 # --- normalização -------------------------------------------------------------------
 
+def _norm_address(value: str) -> str:
+    """IP sem máscara = /32 ou /128; bits de host preservados (192.0.2.1/24 != 192.0.2.0/24)."""
+    return str(ipaddress.ip_interface(value))
+
+
 def _norm_literal(value: str):
     try:
-        return str(ipaddress.ip_network(value, strict=False))
+        return _norm_address(value)
     except ValueError:
         return value
 
@@ -269,7 +274,7 @@ def _address_value(e):
             text = text.strip()
             if kind == "ip-netmask":
                 try:
-                    text = str(ipaddress.ip_network(text, strict=False))
+                    text = _norm_address(text)
                 except ValueError:
                     pass
             elif kind == "fqdn":

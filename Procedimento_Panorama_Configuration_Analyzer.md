@@ -175,7 +175,7 @@ padrão; mudar qualquer uma exige aprovação explícita.
 | Transparência | O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois para cada firewall. Comprovado por simulação no plano e revalidado nas Etapas 5, 6 e 8 |
 | Tags | Nenhuma tag é criada, movida, alterada ou excluída (`--keep-type tag` na Etapa 6) |
 | Objetos de DG que sobrepõem Shared e são usados por definições de Shared | Ficam no DG (KEEP_LOCAL), com motivo documentado |
-| Descrições em consolidação | Vale a do objeto mantido em Shared; as descrições locais perdidas são listadas para aceite |
+| Descrições em consolidação | Vale a do objeto mantido em Shared; se só a cópia local tiver, ela é copiada para Shared (`SET_DESCRIPTION`); as locais que perdem são listadas para aceite |
 | Implantação | Panorama XML API (`set`, `edit`, `delete`). A CLI só é usada se a sintaxe estiver confirmada para a versão. O XML final **não** é importado inteiro: a seção `readonly` não é ajustada pela ferramenta |
 | Precedência | Se o Panorama estiver com "Objects defined in ancestors will take higher precedence", a análise para: a ferramenta assume o padrão, em que o descendente prevalece |
 | Multi-vsys | A ferramenta modela por Device Group. Quando um firewall aparece em mais de um DG, o inventário avisa com o vsys de cada associação, e a homologação faz os testes de política por vsys |

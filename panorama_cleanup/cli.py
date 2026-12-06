@@ -267,7 +267,9 @@ def _manifest_fields(func):
     """Manifest ou CSV de run anterior sem um campo esperado vira AnalysisError (rastreável).
 
     Sem isso, um manifest editado ou truncado gerava KeyError/TypeError e um traceback, sem
-    manifest de erro do run atual.
+    manifest de erro do run atual. Só vale para o erro levantado na própria função decorada
+    (a leitura do manifest); o levantado em código chamado por ela é defeito do programa e
+    propaga com o traceback original.
     """
     import functools
 
@@ -276,6 +278,11 @@ def _manifest_fields(func):
         try:
             return func(*args, **kwargs)
         except (KeyError, TypeError, AttributeError) as exc:
+            tb = exc.__traceback__
+            while tb.tb_next is not None:
+                tb = tb.tb_next
+            if tb.tb_frame.f_code is not func.__code__:
+                raise
             raise AnalysisError(f"Run informado com manifest ou relatório malformado "
                                 f"({func.__name__}): campo ausente ou inválido: {exc!r}") from exc
     return wrapper
@@ -529,7 +536,7 @@ def run_apply(input_path: Path, plan_dir: Path, settings: Settings) -> int:
 
 @_manifest_fields
 def load_convert_run(run_dir: Path, ctx, plan_run: str) -> tuple:
-    """Run APPLY convert aprovado: mesmo backup, mesmo plano, 11/11 verificações, XML íntegro."""
+    """Run APPLY convert aprovado: mesmo backup, mesmo plano, todas as verificações, XML íntegro."""
     import csv
     import json
 

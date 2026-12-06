@@ -112,6 +112,7 @@ Cada etapa deve ser iniciada manualmente; nenhum modo inicia a próxima etapa au
 
 ```
 panorama_cleanup/   código-fonte (um módulo por responsabilidade)
+desktop.py          aplicativo de mesa (desktop_support.py: etapas, sessões e processos isolados)
 config/             settings.json
 input/              backups XML originais (somente leitura; fora do git)
 output/reports/     relatórios por execução: <run_id>/
@@ -119,7 +120,7 @@ output/xml/         XML transformado por execução (modo apply)
 cli/                comandos PAN-OS CLI / XML API gerados, por execução
 rollback/           material de rollback, por execução
 logs/               um log por execução
-scripts/            utilitários (check_env.py, build_skill.py, review_report.py)
+scripts/            utilitários (check_env.py, build_skill.py, build_macos.py, portable_cli.py, review_report.py)
 skill/              fonte das instruções da skill (claude.ai e plugin)
 claude-plugin/      plugin do Claude Code (SKILL.md gerado por build_skill.py)
 .claude-plugin/     marketplace do plugin

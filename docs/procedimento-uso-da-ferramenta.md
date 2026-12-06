@@ -181,7 +181,7 @@ python -m panorama_cleanup plan --input "$B" --analysis "$(ultimo analyze)"
 
 - `plan-verification.csv` com 0 diferenças;
 - os nomes gerados;
-- as descrições locais que serão perdidas nas consolidações (coluna `notes` de `deleted-objects.csv`);
+- as descrições locais que serão perdidas nas consolidações, isto é, as que perdem para a descrição já existente em Shared (coluna `notes` de `deleted-objects.csv`);
 - os objetos mantidos nos DGs;
 - as exclusões de não utilizados (fase 4).
 
@@ -332,7 +332,7 @@ Estas decisões foram tomadas na primeira análise e valem como padrão. Mudar q
 | Tags | Nenhuma tag é criada, alterada, movida ou excluída, nem adicionada a objetos ou regras | O plano nunca move, renomeia, consolida nem exclui tags; verificação na Etapa 8 |
 | Transparência | Valor efetivo idêntico por firewall | Simulação no plano, validação nas Etapas 5, 6 e 8 |
 | Objetos que sobrepõem Shared usados por definições de Shared | Ficam no DG | Decisão KEEP_LOCAL com motivo |
-| Descrições em consolidação | Vale a descrição do objeto mantido em Shared; a local é listada | Coluna `notes` em `deleted-objects.csv` — aceitar ou recusar no plano |
+| Descrições em consolidação | Vale a descrição do objeto mantido em Shared; se só a cópia local tiver descrição, ela é copiada para o objeto de Shared (`SET_DESCRIPTION`, fase 1); a local que perde é listada | Coluna `notes` em `deleted-objects.csv` — aceitar ou recusar no plano |
 | Interface de implantação | Produção: importação do XML final, condicionada a ensaio aprovado no laboratório; até lá, nenhuma implantação em produção. XML API: único caminho homologado (laboratório) | `70-importacao-xml-final.md`; `run-xmlapi.sh`; CLI só com validação da versão |
 | Commit e push | Nunca automáticos | Apenas documentados em `60-commit-e-push.md` |
 
@@ -385,7 +385,7 @@ O log completo de cada run está em `logs/<run_id>.log`.
 |---|---|---|
 | `input/` | Backups originais | Somente leitura para a ferramenta |
 | `output/reports/<run_id>/` | Relatórios e `manifest.json` (sha256 de entrada e saídas) | Rastreabilidade de cada execução |
-| `output/xml/<run_id>/` | XML convertido e final | Modelo validado; não importar diretamente no Panorama |
+| `output/xml/<run_id>/` | XML convertido e final | Modelo validado do estado de destino; não importar o arquivo inteiro no Panorama (ver seção sobre a importação de contêineres e o ensaio) |
 | `cli/<run_id>/` | Comandos gerados | Executar só com aprovação |
 | `logs/` | Um log por run | |
 | `docs/` | Arquitetura (`arquitetura.md`), andamento (`etapas.md`), procedimentos | Atualizar ao fim de cada backup |
