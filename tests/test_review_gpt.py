@@ -22,12 +22,12 @@ posix = pytest.mark.skipif(os.name == "nt", reason="permissões e links POSIX")
 @pytest.mark.parametrize("link", [os.symlink, os.link])
 def test_rejection_marker_never_writes_through_a_link(tmp_path, link):
     backup = tmp_path / "backup.xml"
-    backup.write_text("<config/>")
+    backup.write_text("<config/>", encoding="utf-8")
     out = tmp_path / "gen"
     out.mkdir()
     link(backup, out / gen.REJECTION_FILE)
     gen.write_rejection(out, "run", ["x"])
-    assert backup.read_text() == "<config/>"
+    assert backup.read_text(encoding="utf-8") == "<config/>"
     assert "NÃO APROVADA" in (out / gen.REJECTION_FILE).read_text(encoding="utf-8")
 
 
@@ -53,7 +53,7 @@ def test_approval_hash_in_manifest_matches_file(tmp_path):
 
     work, *rest = _pipeline(tmp_path)
     assert _commands(work, *rest) == EXIT_OK
-    manifest = json.loads((_latest(work, "plan-commands") / "manifest.json").read_text())
+    manifest = json.loads((_latest(work, "plan-commands") / "manifest.json").read_text(encoding="utf-8"))
     out = sorted((work / "cli").iterdir())[-1]
     assert manifest["command_files"]["APROVADO"] == sha256_file(out / "APROVADO")
     for name in ("01-precheck.md", "70-importacao-xml-final.md"):
@@ -67,18 +67,18 @@ def test_import_precheck_refuses_tampered_generation(tmp_path, tamper):
     work, w, backup, plan, convert, cleanup = _pipeline(tmp_path)
     assert _commands(work, w, backup, plan, convert, cleanup) == EXIT_OK
     run = _latest(work, "plan-commands")
-    manifest = json.loads((run / "manifest.json").read_text())
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
     if tamper == "omit":
         manifest["import_containers"] = manifest["import_containers"][:-1]
     elif tamper == "invalid":
         manifest["import_containers"][0] = "/config/["
     else:
         out = sorted((work / "cli").iterdir())[-1]
-        (out / "REPROVADO.txt").write_text("x")
-    (run / "manifest.json").write_text(json.dumps(manifest))
+        (out / "REPROVADO.txt").write_text("x", encoding="utf-8")
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert main(w + ["compare", "--input", str(backup), "--modified", str(convert_copy(tmp_path, backup)),
                      "--exported", "--import-precheck", str(run)]) == EXIT_ERROR
-    result = json.loads((_latest(work, "compare") / "manifest.json").read_text())
+    result = json.loads((_latest(work, "compare") / "manifest.json").read_text(encoding="utf-8"))
     assert result["status"] == "error"
     reason = {"omit": "difere da lista do roteiro", "invalid": "lista do roteiro",
               "rejected": "marcada como REPROVADA"}[tamper]
@@ -86,7 +86,7 @@ def test_import_precheck_refuses_tampered_generation(tmp_path, tamper):
 
 
 def _compare_error(work):
-    return json.loads((_latest(work, "compare") / "manifest.json").read_text())["error"]
+    return json.loads((_latest(work, "compare") / "manifest.json").read_text(encoding="utf-8"))["error"]
 
 
 def convert_copy(tmp_path, backup):
@@ -100,7 +100,7 @@ def test_desktop_project_and_backup_copy_are_private(tmp_path):
     previous = os.umask(0o022)
     try:
         backup = tmp_path / "b.xml"
-        backup.write_text("<config/>")
+        backup.write_text("<config/>", encoding="utf-8")
         root, state = new_session(backup, tmp_path / "proj")
     finally:
         os.umask(previous)
@@ -111,14 +111,14 @@ def test_desktop_project_and_backup_copy_are_private(tmp_path):
 @posix
 def test_guide_import_does_not_follow_links(tmp_path):
     outside = tmp_path / "backup.xml"
-    outside.write_text("original")
+    outside.write_text("original", encoding="utf-8")
     root = tmp_path / "proj"
     root.mkdir()
     target = write_guide(root, "11.1", "guia")
     target.unlink()
     os.symlink(outside, target)
     write_guide(root, "11.1", "novo")
-    assert outside.read_text() == "original" and target.read_text() == "novo"
+    assert outside.read_text(encoding="utf-8") == "original" and target.read_text(encoding="utf-8") == "novo"
     other = tmp_path / "proj2"
     other.mkdir()
     (tmp_path / "fora").mkdir()
@@ -232,7 +232,7 @@ def test_failed_copy_leaves_nothing_and_can_be_retried(tmp_path, monkeypatch):
     import desktop_support
 
     backup = tmp_path / "b.xml"
-    backup.write_text("<config/>")
+    backup.write_text("<config/>", encoding="utf-8")
     destination = tmp_path / "proj"
 
     def fail(*args):
@@ -242,7 +242,7 @@ def test_failed_copy_leaves_nothing_and_can_be_retried(tmp_path, monkeypatch):
         m.setattr(desktop_support.shutil, "copyfileobj", fail)
         with pytest.raises(OSError, match="leitura falhou"):
             new_session(backup, destination)
-    assert not destination.exists() and backup.read_text() == "<config/>"
+    assert not destination.exists() and backup.read_text(encoding="utf-8") == "<config/>"
     new_session(backup, destination)
 
 

@@ -47,7 +47,7 @@ def test_analyze_generates_reports_without_touching_input(setup):
 def test_manifest_links_inventory_run(setup):
     project, backup, config, inventory_dir = setup
     analyze(config, backup, inventory_dir)
-    m = json.loads((analysis_dir(project, inventory_dir) / "manifest.json").read_text())
+    m = json.loads((analysis_dir(project, inventory_dir) / "manifest.json").read_text(encoding="utf-8"))
     assert m["status"] == "ok"
     assert m["inventory_run"] == inventory_dir.name
     assert m["summary"]["objects"] == 55
@@ -84,7 +84,7 @@ def test_inventory_from_other_file_refused(setup, project):
 def test_tampered_inventory_refused(setup):
     _, backup, config, inventory_dir = setup
     csv_path = inventory_dir / "inventory.csv"
-    csv_path.write_text(csv_path.read_text() + "x\n")
+    csv_path.write_text(csv_path.read_text(encoding="utf-8") + "x\n", encoding="utf-8")
     assert analyze(config, backup, inventory_dir) == EXIT_ERROR
 
 
@@ -103,9 +103,9 @@ def test_malformed_inventory_manifest_is_reported_not_traceback(setup, broken):
     """F-07: manifest malformado gera AnalysisError e manifest de erro, sem traceback."""
     project, backup, config, inventory_dir = setup
     path = inventory_dir / "manifest.json"
-    m = json.loads(path.read_text())
+    m = json.loads(path.read_text(encoding="utf-8"))
     broken(m)
-    path.write_text(json.dumps(m))
+    path.write_text(json.dumps(m), encoding="utf-8")
     assert analyze(config, backup, inventory_dir) == EXIT_ERROR
-    err = json.loads((analysis_dir(project, inventory_dir) / "manifest.json").read_text())
+    err = json.loads((analysis_dir(project, inventory_dir) / "manifest.json").read_text(encoding="utf-8"))
     assert err["status"] == "error" and "malformado" in err["error"]

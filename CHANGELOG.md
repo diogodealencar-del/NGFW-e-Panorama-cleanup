@@ -16,7 +16,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Instalação sem o clone (não editável) passa a funcionar com `--workdir`: a configuração padrão vai dentro do pacote. O guia oficial de CLI continua dependendo da pasta `docs/referencias/` do clone.
 - Procedimentos por sistema (macOS, Linux, Windows) e suporte ao Codex (`AGENTS.md` e skill em `.agents/`).
 - Correções do vínculo de tráfego e app.
-- CI no GitHub Actions (Linux, macOS e, informativos, Windows e Python 3.9), varredura de higiene do repositório público, `SECURITY.md`, `CONTRIBUTING.md` e modelos de issue e PR.
+- CI no GitHub Actions (Linux, macOS, Windows e Python 3.9; os testes do runner de shell são pulados no Windows), varredura de higiene do repositório público, `SECURITY.md`, `CONTRIBUTING.md` e modelos de issue e PR.
 
 ### Documentação
 - Sem contagem fixa de verificações; descrição local nas consolidações, importação do XML final e tabela de módulos atualizadas; sem estatísticas nem datas de ambiente específico.

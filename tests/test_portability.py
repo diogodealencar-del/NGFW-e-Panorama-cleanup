@@ -8,7 +8,7 @@ import pytest
 
 from panorama_cleanup import cli
 from panorama_cleanup.cli import EXIT_OK, main
-from tests.conftest import FIXTURES, PROJECT_ROOT
+from tests.conftest import FIXTURES, PROJECT_ROOT, _posix_bash_works
 
 # Guia sintético (versionado): a Etapa 7 roda em qualquer clone, sem o guia oficial da Palo Alto
 # (fora do git). A pasta de trabalho tem precedência sobre PROJECT_ROOT na busca do guia.
@@ -110,7 +110,7 @@ def test_approved_generation_writes_approval_with_tsv_hashes(tmp_path):
     # Amarra o formato gravado ao que o script gerado confere (modo conferência: nada é enviado).
     import shutil
     import subprocess
-    if shutil.which("bash"):
+    if _posix_bash_works():
         for name in tsvs:
             result = subprocess.run(["bash", str(cli_dir / "run-xmlapi.sh"), str(cli_dir / name)],
                                     capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
@@ -152,7 +152,7 @@ def test_import_precheck_blocks_drift_in_replaced_containers(tmp_path):
     work, w, backup, plan, convert, cleanup = _pipeline(tmp_path)
     assert _commands(work, w, backup, plan, convert, cleanup) == EXIT_OK
     commands_run = _latest(work, "plan-commands")
-    containers = json.loads((commands_run / "manifest.json").read_text())["import_containers"]
+    containers = json.loads((commands_run / "manifest.json").read_text(encoding="utf-8"))["import_containers"]
     assert any("DG-RJ']/post-rulebase/security" in c for c in containers)
 
     same = tmp_path / "export-igual.xml"
@@ -166,7 +166,7 @@ def test_import_precheck_blocks_drift_in_replaced_containers(tmp_path):
     def precheck(exported, label):
         rc = main(w + ["compare", "--input", str(backup), "--modified", str(exported),
                        "--exported", "--import-precheck", str(commands_run)])
-        manifest = json.loads((_latest(work, "compare") / "manifest.json").read_text())
+        manifest = json.loads((_latest(work, "compare") / "manifest.json").read_text(encoding="utf-8"))
         return rc, manifest["import_precheck"]
 
     rc, result = precheck(same, "igual")
@@ -185,7 +185,7 @@ def test_cli_validated_when_reference_is_newer_than_backup(tmp_path):
     work, *rest = _pipeline(tmp_path)
     assert _commands(work, *rest) == EXIT_OK
     run = _latest(work, "plan-commands")
-    manifest = json.loads((run / "manifest.json").read_text())
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["cli_validated_for_version"] is True
     checks = list(csv.reader(open(run / "generation-checks.csv", encoding="utf-8", newline="")))
     row = next(r for r in checks if r[0].startswith("CLI validada para PAN-OS 11.1"))

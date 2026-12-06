@@ -38,10 +38,10 @@ def test_plan_generates_reports_without_touching_input(setup):
     assert {p.name for p in out.iterdir()} == PLAN_REPORTS
     assert tree_snapshot(project.input_dir) == before
     assert not list(project.root.rglob("output/xml/*"))
-    data = json.loads((out / "plan.json").read_text())
+    data = json.loads((out / "plan.json").read_text(encoding="utf-8"))
     assert data["summary"]["verification_differences"] == 0
     assert data["summary"]["rename_move"] == 3  # SHADOW, OVR-MEMBER e a cópia da fase 0
-    m = json.loads((out / "manifest.json").read_text())
+    m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert m["status"] == "ok" and m["analysis_run"] == analysis.name
 
 
@@ -55,7 +55,7 @@ def test_plan_refuses_other_file(setup):
 def test_plan_refuses_tampered_analysis(setup):
     _, backup, config, analysis = setup
     path = analysis / "object-classification.csv"
-    path.write_text(path.read_text().replace("UNUSED", "USED", 1))
+    path.write_text(path.read_text(encoding="utf-8").replace("UNUSED", "USED", 1), encoding="utf-8")
     assert run_plan(config, backup, analysis) == EXIT_ERROR
 
 
