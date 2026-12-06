@@ -32,7 +32,7 @@ Um procedimento por sistema, incluindo o uso no Claude Code e no Codex:
 
 ## Codex
 
-O repositório traz [`AGENTS.md`](AGENTS.md) e a skill em `.agents/skills/panorama-cleanup/`, gerada por `scripts/build_skill.py`. Como no Claude Code, o que o agente lê vai para o provedor do modelo (no Codex, a OpenAI). A descoberta da skill e das instruções pelo Codex segue a documentação oficial consultada em 04/12/2026 e **ainda não foi verificada em uma sessão real**.
+O repositório traz [`AGENTS.md`](AGENTS.md) e a skill, gerada por `scripts/build_skill.py`, em dois formatos: `.agents/skills/panorama-cleanup/` (descoberta ao rodar o Codex dentro do clone) e o plugin `panorama-cleanup` do marketplace `panorama-tools` (`.agents/plugins/marketplace.json`), instalável direto do GitHub com `codex plugin marketplace add diogodealencar-del/NGFW-e-Panorama-cleanup` e `codex plugin add panorama-cleanup@panorama-tools`. O plugin traz só a skill; a ferramenta continua vindo do clone. Como no Claude Code, o que o agente lê vai para o provedor do modelo (no Codex, a OpenAI). A descoberta da skill e das instruções pelo Codex segue a documentação oficial consultada em 04/12/2026 e **ainda não foi verificada em uma sessão real**.
 
 ## Instalação
 

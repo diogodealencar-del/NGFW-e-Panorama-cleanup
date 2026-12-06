@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [Não publicada]
+
+### Uso e projeto
+- Plugin do Codex instalável direto do GitHub (`codex plugin marketplace add` e `codex plugin add`), pelo catálogo `.agents/plugins/marketplace.json`; substitui o link manual da skill nos procedimentos. O plugin traz só a skill: a ferramenta continua vindo do clone.
+
 ## [0.3.3] - 2026-12-06
 
 ### Segurança e integridade

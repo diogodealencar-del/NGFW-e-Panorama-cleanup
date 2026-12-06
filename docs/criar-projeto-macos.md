@@ -72,12 +72,17 @@ cd "$W"
 claude
 ```
 
-**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`) antes de usar. Depois, instalar a skill no usuário (uma vez), apontando para o clone:
+**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`, `codex plugin marketplace remove panorama-tools` e o link `~/.agents/skills/panorama-cleanup`, se existir) antes de usar. Depois, instalar o plugin (uma vez), direto do GitHub. O plugin traz só a skill: a ferramenta continua vindo do clone, que precisa estar na mesma versão.
 
 ```sh
-mkdir -p ~/.agents/skills
-ln -s ~/panorama-cleanup/.agents/skills/panorama-cleanup ~/.agents/skills/panorama-cleanup
+codex plugin marketplace add diogodealencar-del/NGFW-e-Panorama-cleanup
+codex plugin add panorama-cleanup@panorama-tools
+codex plugin list    # panorama-cleanup@panorama-tools: installed, enabled
 ```
+
+Atualizar junto com o clone: `git -C ~/panorama-cleanup pull` e `codex plugin marketplace upgrade panorama-tools`.
+
+> Executado em 06/12/2026 no macOS, com Codex 0.174 e um `CODEX_HOME` temporário: `marketplace add` apontando para a pasta do clone e `plugin add`, que instalaram o plugin 0.3.3. A instalação pelo GitHub e o uso da skill numa sessão do Codex **não foram executados**.
 
 Iniciar na pasta do projeto. O sandbox limita onde o Codex grava; **não limita o que ele lê nem o que vai para o provedor**:
 
@@ -85,4 +90,4 @@ Iniciar na pasta do projeto. O sandbox limita onde o Codex grava; **não limita 
 codex --cd "$W" --sandbox workspace-write --ask-for-approval on-request
 ```
 
-No Codex, mencione `$panorama-cleanup` e peça só a próxima etapa. Na primeira sessão, peça "liste as instruções que você carregou": o `AGENTS.md` da pasta tem de aparecer. Se o clone estiver em outro caminho, ajuste o primeiro argumento do `ln -s`.
+No Codex, mencione `$panorama-cleanup` e peça só a próxima etapa. Na primeira sessão, peça "liste as instruções que você carregou": o `AGENTS.md` da pasta tem de aparecer.
