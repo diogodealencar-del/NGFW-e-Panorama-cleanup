@@ -82,7 +82,7 @@ codex plugin list    # panorama-cleanup@panorama-tools: installed, enabled
 
 Atualizar junto com o clone: `git -C ~/panorama-cleanup pull` e `codex plugin marketplace upgrade panorama-tools`.
 
-> Executado em 06/12/2026 no macOS, com Codex 0.174 e um `CODEX_HOME` temporário: `marketplace add` apontando para a pasta do clone e `plugin add`, que instalaram o plugin 0.3.3. A instalação pelo GitHub e o uso da skill numa sessão do Codex **não foram executados**.
+> Executado em 06/12/2026 no macOS, com Codex 0.174 e um `CODEX_HOME` temporário: os três comandos acima, pelo GitHub, instalaram o plugin 0.3.3 (`installed, enabled`) com o `SKILL.md` idêntico ao do repositório. O uso da skill numa sessão do Codex **não foi executado**.
 
 Iniciar na pasta do projeto. O sandbox limita onde o Codex grava; **não limita o que ele lê nem o que vai para o provedor**:
 
