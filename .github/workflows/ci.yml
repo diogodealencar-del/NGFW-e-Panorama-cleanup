@@ -16,17 +16,14 @@ jobs:
   tests:
     name: Testes (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # Windows e Python 3.9 ainda não foram executados pelo projeto: o resultado aparece,
-    # mas não bloqueia o merge até a primeira rodada confirmar que passam.
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python: "3.12", experimental: false}
-          - {os: macos-latest, python: "3.12", experimental: false}
-          - {os: ubuntu-24.04, python: "3.9", experimental: true}
-          - {os: windows-latest, python: "3.12", experimental: true}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: macos-latest, python: "3.12"}
+          - {os: ubuntu-24.04, python: "3.9"}
+          - {os: windows-latest, python: "3.12"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
