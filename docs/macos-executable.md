@@ -38,6 +38,23 @@ O botão **Comparar XMLs** gera uma planilha com as diferenças entre dois XMLs 
 cruza as regras de Security com um CSV de **Monitor > Logs > Traffic**. A ausência de registros
 depende da cobertura e dos filtros da exportação e não comprova ausência de uso.
 
+A coluna **Valores efetivos** aponta regras cujo IP, porta ou application mudou em algum Device
+Group, mesmo com a regra "Igual" no XML. Referências sem valor no XML (EDL, região customizada, objeto ausente, ciclo), filtro alterado de
+grupo dinâmico, precedência de ancestrais e hierarquia incompleta aparecem como **não verificado**
+(nos dois últimos, a diferença é só aparente). Applications customizadas são comparadas pela definição:
+a troca entre duas de definição idêntica não aparece. Ela não cobre profiles, tags,
+schedules, categorias de URL nem a lista de firewalls. Vínculo de log só pelo nome aparece como **inferido**: serial, vsys e filtro de destino da regra são
+conferidos com os Device Groups quando suficientes (só um vsys no formato `vsysN` exclui uma regra), mas uma regra local de mesmo nome não é distinguível.
+
+Os testes não cobrem um fonte editado e revertido durante o empacotamento: não altere o clone
+enquanto o build roda.
+
+Com duas janelas no mesmo projeto, uma execução cuja aprovação ficou superada para antes de gerar
+arquivos, e o resultado de uma execução é descartado se a outra reexecutou a
+mesma etapa ou uma anterior. Duas limitações: se a outra janela agir com a etapa já em andamento, os
+arquivos são gerados e o resultado é descartado; e duas comparações salvas no mesmo arquivo novo
+sobrescrevem uma à outra, valendo a última.
+
 **Implantação:** siga o roteiro gerado (`00-LEIA-ME.md` e `70-importacao-xml-final.md`). A
 importação do XML final em produção é condicionada a ensaio aprovado no laboratório; a ferramenta
 nunca faz commit nem push.
@@ -75,4 +92,5 @@ testes, compila com `--target-architecture universal2`, confere que todo binári
 interface, etapas 2 a 8, comparação com CSV de tráfego e CLI), também na fatia `x86_64` pelo
 Rosetta quando disponível. O resultado fica em `dist/macos/`: o `.dmg`, `build-info.json` (commit,
 árvore com alterações não commitadas, versões, testes, arquiteturas e versão mínima do macOS) e
-`SHA256SUMS.txt`.
+`SHA256SUMS.txt`. `--skip-tests` só vale se o relatório de testes for da mesma árvore de fontes,
+mesmo Python e mesmos pacotes; caso contrário o build é recusado.

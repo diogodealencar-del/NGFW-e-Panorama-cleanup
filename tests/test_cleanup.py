@@ -10,9 +10,9 @@ from panorama_cleanup.xml_validator import validate_end_to_end, validate_transfo
 from tests.conftest import FIXTURES
 
 SHARED_UNUSED = {"GRP-UNUSED", "UDP-UNUSED", "WEB-A", "SHADOW", "ORPHAN", "MIXED",
-                 "IN-UNUSED-GRP", "UNUSED-TAG", "ON-ORPHAN"}
+                 "IN-UNUSED-GRP"}
 DG_UNUSED = {("DG-RJ", "MIXED"), ("DG-BH", "GRP-X"), ("DG-RJ", "WEB-B"), ("DG-RJ", "TAGDIFF"),
-             ("DG-BH", "DUPE"), ("DG-BH", "BH-ONLY"), ("DG-RJ", "RJ-TAG")}
+             ("DG-BH", "DUPE"), ("DG-BH", "BH-ONLY")}
 
 
 def converted(path):
@@ -47,7 +47,7 @@ def test_chain_of_unused_removed_together(stage):
     _, ops, res, values = stage
     cands = {c.name: c for c in review(res.tree, ops, values) if c.scope == "shared"}
     assert cands["IN-UNUSED-GRP"].reason == "referenciado apenas por objetos também removidos"
-    assert cands["ON-ORPHAN"].delete
+    assert "ON-ORPHAN" not in cands  # tag sem uso: nunca é candidata (F-01)
 
 
 def test_final_integrity(stage):
@@ -71,7 +71,6 @@ def test_object_used_after_conversion_is_kept(stage):
     rule.append(member)
     cands = {c.name: c for c in review(t, ops, values) if c.scope == "shared"}
     assert not cands["ORPHAN"].delete and cands["ORPHAN"].usage == "USED"
-    assert not cands["ON-ORPHAN"].delete
 
 
 def test_group_kept_keeps_its_member(stage):
@@ -112,24 +111,24 @@ def test_missing_object_blocks(stage):
     assert cands["ORPHAN"].reason == "objeto não encontrado no XML convertido"
 
 
-def test_keep_type_preserves_tags(stage):
+def test_keep_type_preserves_type(stage):
     _, ops, res, values = stage
-    cands = review_candidates(res.tree, run_analysis(res.tree), ops, values, keep_types=("tag",))
-    tags = [c for c in cands if c.object_type == "tag"]
-    assert tags and not any(c.delete for c in tags)
-    assert all("decisão do usuário" in c.reason for c in tags)
-    others = {c.name for c in cands if c.delete}
-    assert "ORPHAN" in others  # objeto com tag pode ser removido; a tag fica
+    cands = review_candidates(res.tree, run_analysis(res.tree), ops, values, keep_types=("address",))
+    addresses = [c for c in cands if c.object_type == "address"]
+    assert addresses and not any(c.delete for c in addresses)
+    assert all("decisão do usuário" in c.reason for c in addresses)
+    assert "GRP-UNUSED" in {c.name for c in cands if c.delete}
 
 
 def test_keep_type_final_integrity(stage):
     original, ops, res, values = stage
     confirmed = deletion_operations(review_candidates(res.tree, run_analysis(res.tree), ops, values,
-                                                      keep_types=("tag",)))
+                                                      keep_types=("address",)))
     final = apply_plan(res.tree, confirmed, [], phases=(4,))
     checks, _, _ = validate_transformation(res.tree, final.tree, final, confirmed, phases=(4,))
     checks += validate_end_to_end(original, final.tree, res.rule_renames, final.deleted_xpaths)
     assert [c.name for c in checks if not c.passed] == []
+    assert final.tree.xpath("/config/shared/address/entry[@name='ORPHAN']")
     assert len(final.tree.xpath("//tag/entry")) == len(original.xpath("//tag/entry"))
 
 

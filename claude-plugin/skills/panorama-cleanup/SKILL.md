@@ -5,7 +5,7 @@ description: Ferramenta determinística incluída (execute-a; nunca analise o XM
 
 <!-- Gerado por scripts/build_skill.py a partir de skill/. Não edite este arquivo: edite skill/ e rode o build. -->
 
-# Saneamento de objetos do Panorama (panorama-cleanup 0.3.2)
+# Saneamento de objetos do Panorama (panorama-cleanup 0.3.3)
 
 Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa por etapa, com aprovação explícita entre etapas. Prioridade absoluta: o comportamento das políticas de cada firewall não pode mudar. O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois.
 
@@ -13,7 +13,7 @@ Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa po
 
 1. **Nunca alterar políticas.** Não criar, excluir, reordenar nem mudar ações, zonas, endereços, serviços, aplicações, NAT, PBF, Decryption, profiles, log settings ou UUIDs. Única exceção: atualizar referências por renomeação ou mudança de escopo, documentada e validada pela ferramenta.
 2. **Nunca tocar no original.** O backup recebido não é editado. A ferramenta trabalha em cópias e se recusa a gravar em `input/`.
-3. **Nunca acessar o Panorama nem fazer commit ou push.** A ferramenta não se conecta a nada. O executor `run-xmlapi.sh` só envia com `CONFIRM_EXECUTE=yes` e com o arquivo `APROVADO` da geração (recusa se houver `REPROVADO.txt`), e quem roda é o usuário, nunca você. Se a Etapa 7 reprovar, diga ao usuário que nenhum arquivo daquele diretório deve ser usado.
+3. **Nunca acessar o Panorama nem os firewalls, e nunca fazer commit, push ou deploy.** A ferramenta não se conecta a nada; homologação e produção são executadas pelo usuário. O executor `run-xmlapi.sh` só envia com `CONFIRM_EXECUTE=yes` e com o arquivo `APROVADO` da geração (recusa se houver `REPROVADO.txt`), e quem roda é o usuário, nunca você. Se a Etapa 7 reprovar, diga ao usuário que nenhum arquivo daquele diretório deve ser usado.
 4. **Uma etapa por vez.** Ao fim de cada etapa: apresente resultados, limitações e o que revisar, e **pare**. Não inicie a etapa seguinte sem aprovação explícita. Nenhum modo encadeia o próximo.
 5. **UNKNOWN nunca é removido.** Objeto só é excluído com ausência de uso comprovada. Mesmo nome com valor diferente recebe nome novo em Shared (`NOME_DG`), nunca um objeto só. Quando Shared já tem objeto de mesmo nome, a cópia de DG com definição idêntica à de Shared é consolidada nele, sem sufixo; sem homônimo em Shared, se as definições divergirem entre os DGs, todas as cópias recebem `NOME_DG`.
 6. **Não inventar sintaxe.** Comandos só da versão identificada no backup, conferidos contra o guia oficial dessa versão. Se faltar evidência, interrompa a operação e documente a limitação.
@@ -41,11 +41,31 @@ O guia oficial da versão precisa estar em `<clone>/docs/referencias/pan-os-X.Y/
 
 ```sh
 W=~/panorama-trabalho/<cliente>-<panorama>
-mkdir -p "$W/input"
-cp <export>.xml "$W/input/<cliente>-<panorama>-<AAAAMMDD>.xml"
 B="$W/input/<cliente>-<panorama>-<AAAAMMDD>.xml"
-shasum -a 256 "$B"          # registrar
+CLONE=~/panorama-cleanup    # ajuste: caminho real do clone da ferramenta
+if [ -e "$W" ]; then
+  echo "PARADO: a pasta $W já existe"
+elif [ ! -f "$CLONE/docs/modelo-AGENTS-projeto.md" ]; then
+  echo "PARADO: clone não encontrado em $CLONE"
+else
+  (
+    umask 077
+    mkdir -p ~/panorama-trabalho &&
+    mkdir "$W" "$W/input" &&
+    { [ "$(uname)" != Darwin ] || chmod -N "$W" "$W/input"; } &&
+    chmod 700 "$W" "$W/input" &&
+    cp <export>.xml "$B" &&
+    { [ "$(uname)" != Darwin ] || chmod -N "$B"; } &&
+    chmod 600 "$B" &&
+    cp "$CLONE/docs/modelo-AGENTS-projeto.md" "$W/AGENTS.md" &&
+    echo "$CLONE" >> "$W/AGENTS.md" &&
+    if [ "$(uname)" = Darwin ]; then ls -lde "$W" "$W/input" "$B"; else ls -ld "$W" "$W/input" "$B"; fi &&
+    (shasum -a 256 "$B" 2>/dev/null || sha256sum "$B")
+  )
+fi
 ```
+
+Se aparecer `PARADO`, não copie nada para a pasta. Em "a pasta já existe", pergunte ao usuário se é para continuar o projeto existente (sem tocar em `input/`) ou criar outro nome. Em "clone não encontrado", pergunte onde está o clone, ajuste `CLONE` e rode o bloco de novo; nada foi criado. A listagem tem de mostrar `drwx------` e `-rw-------`, sem linhas de ACL no macOS; no Linux, um `+` indica ACL: confira com `getfacl`. O `AGENTS.md` criado na pasta é o que o Codex lê ali. Registre o sha256. No Windows, siga `docs/criar-projeto-windows.md` do clone.
 
 ## Sessão
 
@@ -75,7 +95,7 @@ SESSAO
 |---|---|---|
 | 2 Inventário | `PC inventory --input "$B"` | Versão do PAN-OS; hierarquia de DGs (pai `UNKNOWN` = alerta); reconciliação toda `yes`; contêineres não reconhecidos |
 | 3 Análise | `PC analyze --input "$B" --inventory "$(ultimo inventory)"` | `unresolved-references.csv` (todo "verificar" exige análise manual); UNKNOWN e motivos; `context-dependent-objects.csv` |
-| 4 Plano | `PC plan --input "$B" --analysis "$(ultimo analyze)"` | `plan-verification.csv` com **0 diferenças**; nomes novos em `renamed-objects.csv` (`NOME_DG`); descrições perdidas (`notes` em `deleted-objects.csv`); `kept-local-objects.csv`; exclusões da fase 4 |
+| 4 Plano | `PC plan --input "$B" --analysis "$(ultimo analyze)"` | `plan-verification.csv` com **0 diferenças**; nomes novos em `renamed-objects.csv` (`NOME_DG`); descrições locais que perdem para a de Shared (`notes` em `deleted-objects.csv`); `kept-local-objects.csv`; exclusões da fase 4 |
 | 5 Conversão | `PC apply --input "$B" --plan "$(ultimo plan)"` | `integrity-checks.csv` todo OK (inclui "todas as atualizações de referência do plano aplicadas" e "grupos remanescentes"); leia `reference-updates.csv` inteiro: nenhuma linha "NÃO APLICADO"; `policy-comparison.csv` |
 | 6 Não utilizados | `PC apply --stage cleanup --keep-type tag --input "$B" --plan "$(ultimo plan)" --from-run "$(ultimo apply)"` | `integrity-checks.csv` todo OK; `unused-review.csv`; tags mantidas. Outro tipo mantido (ex.: `--keep-type schedule`, `--keep-type log-settings/profiles`) só por decisão do usuário, registrada; confira no `deleted-objects.csv` que nenhum objeto desses tipos aparece |
 | 7 Comandos | `PC plan --stage commands --input "$B" --plan "$(ultimo plan)" --convert-run "$(ultimo apply)" --cleanup-run "$(ultimo apply-cleanup)"` | `generation-checks.csv` todo OK (inclui "todo arquivo de fase gerado consta da ordem de execução do 00-LEIA-ME.md"); se "CLI validada para PAN-OS X.Y" estiver PENDENTE, implantar só pela XML API |
@@ -89,7 +109,7 @@ O XML final fica em `$W/output/xml/<run apply-cleanup>/*.final.xml`. Os comandos
 
 - **Tags:** nenhuma é criada, movida, alterada ou excluída. O plano mantém toda tag de DG no próprio DG, e objetos que dependem dela também ficam (motivo em `kept-local-objects.csv`); na Etapa 6, `--keep-type tag`. Não há opção para mover tags: a Etapa 8 reprova qualquer tag fora do escopo original.
 - **Objetos de DG que sobrepõem Shared e são usados por definições de Shared:** ficam no DG (KEEP_LOCAL).
-- **Descrições em consolidação:** vale a do objeto mantido em Shared; as perdidas são listadas para aceite.
+- **Descrições em consolidação:** vale a do objeto mantido em Shared; se só a cópia local tiver, ela é copiada para Shared (`SET_DESCRIPTION`); as que perdem são listadas para aceite.
 - **Implantação:** em produção, importação do XML final (`load config partial` só dos contêineres alterados, roteiro `70-importacao-xml-final.md`), **condicionada a ensaio aprovado no laboratório** (UUIDs das regras, IDs do `readonly`, forma do `from-xpath`). **Até o ensaio, nenhuma implantação em produção.** A XML API (`run-xmlapi.sh`) é o único caminho já homologado e é a usada no laboratório. A CLI só entra se a sintaxe estiver confirmada para a versão.
 - **Produção:** janela aprovada, commit só no Panorama, push por DG do menor para o maior impacto, testes de política (`80-testes-de-politica.cli`) após cada push.
 

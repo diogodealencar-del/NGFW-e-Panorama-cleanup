@@ -11,7 +11,8 @@ import sys
 import tempfile
 import uuid
 
-from desktop_support import STEPS, PREREQUISITES, accept_result, atomic_json, load_session, new_session, worker, write_guide
+from desktop_support import (STEPS, PREREQUISITES, approval, atomic_json, begin_step, finish_step, load_session, stale_autofill, step_request,
+                             new_session, worker, write_guide)
 from panorama_cleanup import __version__
 
 def open_path(path) -> None:
@@ -137,6 +138,23 @@ def gui(smoke_result: Path | None = None) -> None:
                       style="Muted.TLabel", wraplength=1000).pack(anchor="w", pady=(12, 0))
             self.protocol("WM_DELETE_WINDOW", self.close_app)
             self.update_controls()
+            self.session_stamp = None
+            self.after(2000, self.watch_session)
+
+        def watch_session(self):
+            """Atualiza os indicadores quando outra janela grava o projeto."""
+            if self.session and not self.process:
+                try:
+                    path = self.root_dir / "desktop-session.json"
+                    stamp = (str(path), path.stat().st_mtime_ns)
+                    if stamp != self.session_stamp:
+                        self.session = load_session(self.root_dir)
+                        self.session_stamp = stamp
+                        self.update_controls()
+                        self.refresh_description()
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass  # as ações recarregam o projeto e mostram o erro
+            self.after(2000, self.watch_session)
 
         def append(self, text):
             self.log.configure(state="normal")
@@ -157,9 +175,6 @@ def gui(smoke_result: Path | None = None) -> None:
                 button.configure(state="normal" if ready and not busy else "disabled")
             self.run_button.configure(state="normal" if self.session and not busy else "disabled")
             self.refresh_description()
-
-        def save(self):
-            atomic_json(self.root_dir / "desktop-session.json", self.session)
 
         def set_project(self, root, state):
             self.root_dir, self.session = root, state
@@ -200,9 +215,24 @@ def gui(smoke_result: Path | None = None) -> None:
         def open_folder(self):
             if self.root_dir: open_path(self.root_dir)
 
+        def reload_session(self):
+            """Outra janela pode ter invalidado etapas: nunca agir sobre a sessão em memória."""
+            try:
+                self.session = load_session(self.root_dir)
+            except Exception as exc:
+                messagebox.showerror("Projeto inválido", str(exc))
+                return False
+            self.update_controls()
+            return True
+
         def open_report(self):
-            if not self.session: return
-            run = self.session["runs"].get(self.step.get()) or self.last_run
+            if not self.session or not self.reload_session(): return
+            run = self.session["runs"].get(self.step.get())
+            if not run and self.last_run and self.last_run[0] == self.step.get():
+                if not messagebox.askyesno("Relatório histórico", "Não há resultado vigente desta etapa. "
+                                           "Abrir o relatório da última falha nesta janela?"):
+                    return
+                run = self.last_run[1]
             if run and Path(run).is_dir(): open_path(run)
             else: messagebox.showinfo("Relatórios", "Execute primeiro a etapa selecionada.")
 
@@ -211,6 +241,7 @@ def gui(smoke_result: Path | None = None) -> None:
                 open_path(self.root_dir / "output" / "xml")
 
         def import_guide(self):
+            if self.session and not self.reload_session(): return
             if not self.session or "inventory" not in self.session["runs"]:
                 messagebox.showinfo("Guia CLI", "Conclua o inventário para identificar a versão PAN-OS.")
                 return
@@ -231,6 +262,7 @@ def gui(smoke_result: Path | None = None) -> None:
             except Exception as exc: messagebox.showerror("Guia CLI", str(exc))
 
         def open_comparison(self):
+            if self.session and not self.reload_session(): return
             dialog = tk.Toplevel(self)
             dialog.title("Comparar XML inicial e final")
             dialog.transient(self)
@@ -240,12 +272,14 @@ def gui(smoke_result: Path | None = None) -> None:
             initial = tk.StringVar(value=self.session["input"] if self.session else "")
             final = tk.StringVar()
             traffic_csv = tk.StringVar()
+            autofilled = None
             if self.session and (run := self.session["runs"].get("cleanup")):
                 try:
                     manifest = json.loads((Path(run) / "manifest.json").read_text(encoding="utf-8"))
                     path = Path(manifest["output_xml"]["path"])
                     if path.is_file():
                         final.set(str(path))
+                        autofilled = (run, str(path))
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
 
@@ -253,6 +287,9 @@ def gui(smoke_result: Path | None = None) -> None:
                 path = filedialog.askopenfilename(parent=dialog, title=label, filetypes=[(label, pattern), ("Todos os arquivos", "*.*")])
                 if path:
                     variable.set(path)
+                    if variable is final:
+                        nonlocal autofilled
+                        autofilled = None  # escolha explícita do usuário, mesmo que de um XML antigo
 
             for row, (label, variable, pattern) in enumerate((
                 ("XML inicial", initial, "*.xml"), ("XML final", final, "*.xml"),
@@ -266,6 +303,7 @@ def gui(smoke_result: Path | None = None) -> None:
                       style="Muted.TLabel", wraplength=550).grid(row=3, column=0, columnspan=3, pady=(12, 8), sticky="w")
 
             def submit():
+                nonlocal autofilled
                 paths = [initial.get().strip(), final.get().strip(), traffic_csv.get().strip()]
                 if not all(p and Path(p).is_file() for p in paths[:2]) or (paths[2] and not Path(paths[2]).is_file()):
                     messagebox.showerror("Comparar XMLs", "Selecione dois XMLs existentes e, se desejar, um CSV de tráfego.", parent=dialog)
@@ -273,6 +311,17 @@ def gui(smoke_result: Path | None = None) -> None:
                 output = filedialog.asksaveasfilename(parent=dialog, title="Salvar relatório", defaultextension=".xlsx",
                                                       initialfile="Comparativo_Panorama.xlsx", filetypes=[("Planilha Excel", "*.xlsx")])
                 if not output:
+                    return
+                try:  # depois da caixa de salvar: outra janela pode ter agido enquanto ela estava aberta
+                    stale = self.session and stale_autofill(self.root_dir, autofilled, paths[1])
+                except (OSError, ValueError, KeyError) as exc:
+                    messagebox.showerror("Projeto inválido", str(exc), parent=dialog)
+                    return
+                if stale:
+                    final.set("")
+                    autofilled = None
+                    messagebox.showerror("Comparar XMLs", "O XML final preenchido veio de uma limpeza que outra janela "
+                                         "invalidou. Selecione o arquivo novamente.", parent=dialog)
                     return
                 try:
                     self.compare_temp = tempfile.TemporaryDirectory(prefix="PanoramaComparacao-")
@@ -310,25 +359,25 @@ def gui(smoke_result: Path | None = None) -> None:
         def run_step(self):
             if not self.session or self.process: return
             step = self.step.get()
+            if not self.reload_session(): return
             if any(p not in self.session["runs"] for p in PREREQUISITES[step]):
                 messagebox.showerror("Etapa indisponível", "Conclua as etapas anteriores.")
                 return
+            confirmed = approval(self.session, step)
             if step in ("convert", "cleanup"):
                 text = ("Revise o plano antes de continuar. Centralizar os objetos em uma nova cópia XML?"
                         if step == "convert" else "Revise os candidatos do plano. Remover os objetos sem uso comprovado na cópia XML?\n\n"
                         + "As tags serão preservadas.")
                 if not messagebox.askyesno(LABELS[step], text): return
-            if step in self.session["runs"] and not messagebox.askyesno("Reexecutar etapa", "Reexecutar esta etapa invalida as etapas seguintes no projeto. Os arquivos anteriores serão preservados. Continuar?"):
+            if (confirmed["runs"][step] or confirmed["pending"]) and not messagebox.askyesno("Reexecutar etapa", "Esta etapa já foi executada ou está em execução em outra janela. Reexecutar invalida o resultado dela e das etapas seguintes no projeto. Os arquivos anteriores serão preservados. Continuar?"):
                 return
             try:
-                self.session = load_session(self.root_dir)
-                self.session["keep_tags"] = True
-                accept_result(self.session, step, None, False)
-                self.save()
+                self.ticket = uuid.uuid4().hex
+                self.session, self.basis = begin_step(self.root_dir, step, self.ticket, confirmed)
                 requests = self.root_dir / "logs" / "desktop"
                 requests.mkdir(parents=True, exist_ok=True)
                 request = requests / (uuid.uuid4().hex + ".json")
-                atomic_json(request, {"root": str(self.root_dir), "step": step, "keep_tags": True})
+                atomic_json(request, step_request(self.root_dir, step, self.ticket, self.basis))
                 self.start_worker(step, request)
             except Exception as exc:
                 self.process = None
@@ -363,17 +412,25 @@ def gui(smoke_result: Path | None = None) -> None:
                 self.finish_comparison(success, result)
                 self.update_controls()
                 return
-            self.last_run = result.get("run")
-            accept_result(self.session, step, self.last_run, success)
-            try: self.save()
+            self.last_run = (step, result.get("run"))
+            try:
+                self.session, current = finish_step(self.root_dir, step, self.ticket, self.basis,
+                                                    result.get("run"), success)
+                if not current:
+                    success = False
+                    result["error"] = ("Outra janela reexecutou esta etapa ou uma anterior. O resultado não foi "
+                                       "registrado no projeto; os arquivos gerados foram preservados.")
             except Exception as exc:
                 success = False
-                messagebox.showerror("Falha ao salvar projeto", str(exc))
+                result["error"] = "Falha ao salvar o projeto: " + str(exc)
+            if success or "Outra janela" in (result.get("error") or ""):
+                self.last_run = None  # sucesso fica na sessão; resultado descartado não é reaberto
+            run_dir = result.get("run")
             label = "Concluído" if success else "Falhou — consulte o log e os relatórios"
             self.status.set(LABELS[step] + ": " + label)
             if success:
                 try:
-                    manifest = json.loads((Path(self.last_run) / "manifest.json").read_text(encoding="utf-8"))
+                    manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
                     summary = manifest.get("summary", {})
                     if summary: self.append("\nResumo:\n" + json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
                     if step == "validate": self.status.set("Validação: " + manifest.get("result", "consulte o relatório") + ". Homologação em laboratório ainda necessária.")
@@ -396,8 +453,12 @@ def gui(smoke_result: Path | None = None) -> None:
             summary = result["summary"]
             message = (f'{summary["xml_differences"]} diferenças de XML e '
                        f'{summary["rules_changed"]} regras com mudanças.')
+            message += (f' {summary["rules_effect_changed"]} regras iguais no XML com IP, porta ou application '
+                        f'diferentes; {summary["rules_scope_changed"]} com Device Groups diferentes; '
+                        f'{summary["rules_not_verified"]} não verificadas (total ou em parte).')
             if summary["changed_rules_with_traffic"] is not None:
-                message += f' {summary["changed_rules_with_traffic"]} regras alteradas com tráfego observado.'
+                message += (f' {summary["changed_rules_with_traffic"]} regras alteradas com tráfego observado '
+                            f'({summary["inferred_rules_with_traffic"]} com vínculo inferido pelo nome).')
             self.append(message + "\n" + result["report"] + "\n")
             if messagebox.askyesno("Relatório pronto", message + "\n\nAbrir o relatório agora?"):
                 try:

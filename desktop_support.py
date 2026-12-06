@@ -5,6 +5,8 @@ unchanged and is imported by the worker after its output streams are ready.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
@@ -12,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import time
 import traceback
 import uuid
 
@@ -146,8 +149,124 @@ def build_args(step: str, root: Path, state: dict) -> list[str]:
 
 def accept_result(state: dict, step: str, run: str | None, success: bool) -> None:
     # A failed rerun also invalidates previous results. Never reuse a stale plan.
+    if success and run and not isinstance(run, str):
+        raise TypeError("O resultado da etapa precisa ser o caminho do relatório.")
     for name in (step, *DOWNSTREAM[step]): state["runs"].pop(name, None)
     if success and run: state["runs"][step] = run
+
+
+# msvcrt.locking: só estes indicam disputa (documentação de _locking); os demais são permanentes.
+LOCK_BUSY = {errno.EACCES, errno.EDEADLK, getattr(errno, "EDEADLOCK", 36)}
+LOCK_TIMEOUT = 10.0
+RUN_LOCK_TIMEOUT = 3600.0
+
+
+def _acquire(attempt, busy: set, timeout: float, name: str) -> None:
+    """Repete a tentativa sem bloqueio enquanto o erro for de disputa, até o prazo."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            attempt()
+            return
+        except OSError as exc:
+            if exc.errno not in busy:
+                raise OSError(f"Não foi possível bloquear {name}: {exc}") from exc
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Outra janela mantém o bloqueio {name}. "
+                                   "Feche-a ou aguarde e tente de novo.") from exc
+            time.sleep(0.1)
+
+
+@contextmanager
+def session_lock(root: Path, name: str = "desktop-session.lock", timeout: float | None = None):
+    """Exclusão entre janelas; o sistema operacional solta o bloqueio se o processo morrer."""
+    wait = LOCK_TIMEOUT if timeout is None else timeout
+    with open(Path(root) / name, "a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            def attempt():
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+            _acquire(attempt, LOCK_BUSY, wait, handle.name)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            _acquire(lambda: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB),
+                     {errno.EWOULDBLOCK, errno.EAGAIN}, wait, handle.name)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def approval(state: dict, step: str) -> dict:
+    """O que o usuário vê ao confirmar: pré-requisitos, resultado da própria etapa e quem a executa."""
+    runs = {name: state["runs"].get(name) for name in (*PREREQUISITES[step], step)}
+    return {"runs": runs, "pending": state.get("pending", {}).get(step)}
+
+
+def begin_step(root: Path, step: str, ticket: str, confirmed: dict | None = None) -> tuple[dict, dict]:
+    """Invalida a etapa e as seguintes e registra quem a está executando e sobre quais runs."""
+    with session_lock(root):
+        state = load_session(root)
+        for required in PREREQUISITES[step]:
+            if required not in state["runs"]:
+                raise ValueError("Conclua a etapa anterior: " + required)
+        basis = {name: state["runs"][name] for name in PREREQUISITES[step]}
+        if confirmed is not None and approval(state, step) != confirmed:
+            raise ValueError("Outra janela mudou o projeto durante a confirmação. Revise e execute de novo.")
+        state["keep_tags"] = True
+        accept_result(state, step, None, False)
+        state.setdefault("pending", {})[step] = ticket
+        atomic_json(Path(root) / "desktop-session.json", state)
+        return state, basis
+
+
+def step_request(root: Path, step: str, ticket: str, basis: dict) -> dict:
+    """Pedido ao worker: leva o ticket e as execuções que o usuário aprovou."""
+    return {"root": str(root), "step": step, "keep_tags": True, "ticket": ticket, "basis": basis}
+
+
+def approved_state(root: Path, request: dict) -> dict:
+    """Estado do projeto com os pré-requisitos aprovados; recusa pedido superado antes de gerar algo."""
+    step, ticket, basis = request["step"], request.get("ticket"), request.get("basis")
+    with session_lock(root):
+        state = load_session(root)
+        if (not ticket or not isinstance(basis, dict) or set(basis) != set(PREREQUISITES[step])
+                or state.get("pending", {}).get(step) != ticket
+                or any(state["runs"].get(name) != value for name, value in basis.items())):
+            raise ValueError("Outra janela mudou o projeto depois da aprovação. Nada foi gerado; "
+                             "revise e execute de novo.")
+    return state  # cópia conferida: o worker monta os argumentos só a partir dela
+
+
+def stale_autofill(root: Path, autofilled: tuple | None, final: str) -> bool:
+    """O XML final preenchido pelo app veio de uma limpeza que não vale mais?"""
+    if not autofilled or autofilled[1] != final:
+        return False
+    return load_session(root)["runs"].get("cleanup") != autofilled[0]
+
+
+def finish_step(root: Path, step: str, ticket: str, basis: dict, run: str | None,
+                success: bool) -> tuple[dict, bool]:
+    """Registra o resultado só se nenhuma outra janela reexecutou a etapa ou um pré-requisito."""
+    with session_lock(root):
+        state = load_session(root)
+        pending = state.get("pending", {})
+        if pending.get(step) != ticket:
+            return state, False
+        del pending[step]
+        current = all(state["runs"].get(name) == value for name, value in basis.items())
+        if current:
+            accept_result(state, step, run, success)
+        atomic_json(Path(root) / "desktop-session.json", state)
+        return state, current
 
 
 def command_preflight(root: Path, state: dict) -> None:
@@ -196,23 +315,25 @@ def worker(request_path: Path) -> int:
                 code = 0
             else:
                 root = Path(request["root"]).resolve()
-                state = load_session(root)
-                state["keep_tags"] = bool(request.get("keep_tags", True))
-                args = build_args(step, root, state)
-                if step == "commands": command_preflight(root, state)
-                previous = set((root / "output" / "reports").glob("*/manifest.json"))
-                from panorama_cleanup.cli import main
-                code = main(args)
-                created = set((root / "output" / "reports").glob("*/manifest.json")) - previous
-                if len(created) == 1:
-                    manifest_path = created.pop()
-                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                    run = str(manifest_path.parent)
-                    if manifest.get("status") != "ok": code = 1
-                elif code == 0:
-                    raise ValueError("Não foi possível identificar um único relatório desta execução.")
-                if digest(Path(state["input"])) != state["input_sha256"]:
-                    raise ValueError("A cópia original foi alterada durante o processamento.")
+                # Uma execução por projeto de cada vez: o manifest novo é inequivocamente o desta.
+                with session_lock(root, "desktop-run.lock", RUN_LOCK_TIMEOUT):
+                    state = approved_state(root, request)
+                    state["keep_tags"] = bool(request.get("keep_tags", True))
+                    args = build_args(step, root, state)
+                    if step == "commands": command_preflight(root, state)
+                    previous = set((root / "output" / "reports").glob("*/manifest.json"))
+                    from panorama_cleanup.cli import main
+                    code = main(args)
+                    created = set((root / "output" / "reports").glob("*/manifest.json")) - previous
+                    if len(created) == 1:
+                        manifest_path = created.pop()
+                        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                        run = str(manifest_path.parent)
+                        if manifest.get("status") != "ok": code = 1
+                    elif code == 0:
+                        raise ValueError("Não foi possível identificar um único relatório desta execução.")
+                    if digest(Path(state["input"])) != state["input_sha256"]:
+                        raise ValueError("A cópia original foi alterada durante o processamento.")
         except BaseException as exc:
             code, error = 1, str(exc)
             traceback.print_exc()

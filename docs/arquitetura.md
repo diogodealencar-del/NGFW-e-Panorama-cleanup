@@ -17,6 +17,10 @@ Módulos de infraestrutura criados na Etapa 1:
 | `environment.py` | Valida a versão do Python e as dependências do `requirements.txt`. |
 | `errors.py` | Exceções da ferramenta (`ConfigError`, `SafetyViolation`). |
 | `cli.py` | Interface dos seis modos (os cinco da sequência e o `compare`). |
+| `comparison.py` | Comparação somente leitura de dois XMLs do Panorama e, opcionalmente, de um CSV de tráfego (modo `compare`). |
+| `traffic_report.py` | Resume as linhas observadas do CSV de tráfego do PAN-OS para um par de inventários de regras. |
+| `desktop.py`, `desktop_support.py` | Aplicativo de mesa (Windows e macOS): etapas independentes, sessões gravadas e processos isolados, sem modelo, servidor nem chave de API. |
+| `scripts/build_macos.py` | Compila e verifica o app de macOS e a CLI portátil e gera o `.dmg`. |
 
 ## D2. `input/` é somente leitura para a ferramenta (§8, §14)
 
@@ -140,7 +144,10 @@ Em cada estado, cada referência de regra é expandida até os valores finais em
 Regras de decisão:
 - **CONSOLIDATE:** só quando a cópia e o objeto mantido têm o mesmo tipo, as mesmas tags e a mesma expansão em cada contexto onde a cópia vale. A comparação é feita no contexto do consumidor, não no escopo de definição.
 - **RENAME_MOVE:** só quando toda referência ao objeto é confirmada e vem do próprio DG ou de descendentes. Se uma regra ou objeto de Shared usa o objeto por sobreposição, ele fica no DG (KEEP_LOCAL), porque renomeá-lo mudaria o valor nos firewalls.
-- **Tags:** nunca são renomeadas, alteradas, adicionadas ou removidas em objetos ou regras (requisito do usuário). Tags em conflito ficam no DG. `check_tag_invariant` recusa o plano se alguma operação tocar em tag.
+- **Tags:** nunca são renomeadas, alteradas, adicionadas ou removidas em objetos ou regras (requisito do usuário). Tags em conflito ficam no DG, e tags sem uso não são excluídas. `check_tag_invariant` recusa o plano se alguma operação tocar em tag.
+- **Filtros dinâmicos:** se o filtro de algum address group dinâmico não for interpretado (inclusive vazio, ausente, duplicado ou com elementos ou comentários dentro de `<filter>`), o PLAN termina com erro: sem interpretar o filtro não há como provar que os membros não mudam. O ANALYZE apenas avisa.
+- **Ordem das operações:** um grupo é criado depois dos seus membros, resolvidos pela cadeia de Device Groups (inclusive ancestrais) e, se o membro for consolidado, pela definição mantida; a exclusão segue a ordem inversa das dependências do XML.
+- **Cópia presa:** cópia consolidada com membro renomeado vai para Shared com nome próprio; se esse nome já existir, fica PENDING_DECISION.
 - **Exclusão:** um objeto de Shared marcado como não usado que passa a representar cópias unificadas não é excluído.
 
 ## D20. Descrições em consolidações
@@ -155,13 +162,13 @@ Também desde a 0.3.0: cópia local **sem uso** idêntica a um objeto de Shared 
 - **Fases aplicadas:** só as fases 1 a 3. A fase 4 (exclusão de não utilizados) é da Etapa 6.
 - **Pré-condições:** cada operação verifica a sua (elemento único no XPath, nome esperado, membro presente, nome livre em Shared) e interrompe com `ApplyError` se ela falhar.
 - **Gravação:** sai byte a byte igual ao original quando não há alteração (mesma declaração, ASCII com referências `&#xHH;`). Assim, o `diff` do sistema mostra apenas as mudanças planejadas. Entradas copiadas para Shared são reindentadas no nível de destino.
-- **Validação:** o arquivo gravado é relido do disco e passa por 11 verificações (`xml_validator.py`, `policy_comparator.py`). Uma falha marca o run como error e o XML não deve ser usado.
+- **Validação:** o arquivo gravado é relido do disco e passa pelas verificações de integridade (`xml_validator.py`, `policy_comparator.py`; lista em `integrity-checks.csv`). Uma falha marca o run como error e o XML não deve ser usado.
 
 ## D22. Remoção de não utilizados (Etapa 6)
 
 `apply --stage cleanup --plan <plano> --from-run <run APPLY convert>` aplica só a fase 4 sobre o XML convertido.
 
-**Pré-condições do run de conversão:** mesmo backup e mesmo plano, 11/11 verificações aprovadas e XML convertido íntegro (sha256 do manifest).
+**Pré-condições do run de conversão:** mesmo backup e mesmo plano, todas as verificações aprovadas e XML convertido íntegro (sha256 do manifest).
 
 **Prova exigida para cada candidato** (`cleanup.py`):
 1. existe no mesmo XPath, com o mesmo valor do original;
@@ -169,7 +176,7 @@ Também desde a 0.3.0: cópia local **sem uso** idêntica a um objeto de Shared 
 3. toda referência de entrada vem de objeto também removido (reaplicado até estabilizar);
 4. o nome não aparece como texto nem como valor de atributo fora de Shared e dos Device Groups (templates, configuração do Panorama, mgt-config; `readonly` não entra porque só tem IDs internos). O atributo é um sinal conservador (por exemplo, `<entry name="X">` de mesmo nome em template): na dúvida, o objeto é mantido.
 
-**Validações:** são 14 verificações. As 11 da Etapa 5 (convertido x final) mais 3 de ponta a ponta (original x final): políticas, valor efetivo e nenhum objeto USED ou UNKNOWN excluído.
+**Validações:** as verificações da Etapa 5 (convertido x final) mais as de ponta a ponta (original x final): políticas, valor efetivo e nenhum objeto USED ou UNKNOWN excluído. A lista completa fica em `integrity-checks.csv`; este texto não fixa a quantidade.
 
 A análise de uso não separa o uso por DG. Um objeto alcançado só por um grupo de Shared usado em outro DG fica USED e é mantido. É uma limitação conservadora: mantém mais do que o necessário, nunca exclui a mais.
 
@@ -179,7 +186,7 @@ A análise de uso não separa o uso por DG. Um objeto alcançado só por um grup
 - N address-groups novos em Shared ficam sem ID;
 - os IDs dos grupos removidos dos DGs e dos N grupos de Shared excluídos ficam órfãos.
 
-Conclusão: o XML final é o **modelo validado do estado de destino**, não um arquivo para importar diretamente. A execução recomendada é pelos comandos da Etapa 7, com os quais o Panorama mantém `readonly` sozinho. Importar o XML diretamente só seria aceitável depois de testar em laboratório (Etapa 9).
+Conclusão: o XML final é o **modelo validado do estado de destino**; o arquivo inteiro não deve ser importado no Panorama. A execução recomendada é pelos comandos da Etapa 7, com os quais o Panorama mantém `readonly` sozinho. Importar o XML diretamente só seria aceitável depois de testar em laboratório (Etapa 9).
 
 **Atualização (30/11/2026, D30):** em produção não haverá acesso à API, e o caminho definido pelo usuário é a importação do XML final por `load config partial` só dos contêineres alterados (nunca o arquivo inteiro). A condição desta decisão continua valendo: **nenhuma implantação em produção antes do ensaio aprovado no laboratório**, que precisa confirmar os IDs do `readonly` (grupos novos e órfãos), os UUIDs das regras e a forma do `from-xpath`.
 
@@ -202,7 +209,7 @@ Conclusão: o XML final é o **modelo validado do estado de destino**, não um a
 - **Aprovação da geração:** os arquivos são gravados antes das verificações finais. Se todas as verificações bloqueantes passam, a geração grava `APROVADO` com o sha256 de cada `.tsv`; se alguma falha (ou a geração é interrompida por erro), grava `REPROVADO.txt` com os motivos. O `run-xmlapi.sh` recusa enviar (código 3) sem `APROVADO`, com `REPROVADO.txt` presente ou com `.tsv` alterado depois da geração. Os `.cli` não têm trava automática; o `00-LEIA-ME.md` manda conferir o `APROVADO`.
 - **Hierarquia no roteiro de push:** o `60-commit-e-push.md` descreve a hierarquia lida do backup (DGs aninhados listados com o pai; hierarquia desconhecida sinalizada), em vez de supor que todos os DGs são filhos diretos de Shared.
 - **Guarda de escrita:** todo arquivo de `cli/<run_id>/` passa por `safety.ensure_writable_target` antes de ser gravado (D2). Exceção: o `REPROVADO.txt`, que precisa ser gravado mesmo sobre um diretório parcial.
-- **Separação:** as exclusões de tags não utilizadas ficam em arquivo próprio (`41-...`), pendentes de decisão.
+- **Separação:** uma exclusão de tag iria para arquivo próprio (`41-...`), mas o plano não gera essa operação.
 - **Commit e push:** só documentados (`60-commit-e-push.md`), nunca nos arquivos executáveis. Isso é verificado na geração.
 
 ## D25. Conferência da CLI contra o guia oficial
@@ -228,7 +235,7 @@ O guia também corrigiu e complementou os arquivos gerados:
 - renomeações aplicadas em `reference-updates.csv` da conversão;
 - exclusões confirmadas em `deleted-objects.csv` da Etapa 6.
 
-O XML informado precisa ter o sha256 do run de cleanup. As 24 verificações cobrem seis áreas:
+O XML informado precisa ter o sha256 do run de cleanup. As verificações cobrem seis áreas:
 
 | Área | O que é verificado |
 |---|---|
@@ -244,7 +251,7 @@ Qualquer falha resulta em NÃO APROVADO, e o modo termina com código 1.
 ## D27. Homologação (Etapa 9)
 
 - **Testes de política:** `policy_tests.py` gera `test security-policy-match` / `test nat-policy-match` para as regras com referência renomeada e para até 40 regras por DG que usam objetos consolidados ou movidos, nos contextos de firewall de cada DG. O método é comparar a saída antes e depois, sem prever resultado. A sintaxe é conferida contra a hierarquia operacional 11.1 (firewall), aceitando subconjuntos dos parâmetros documentados na ordem documentada.
-- **`validate --exported`:** valida um XML exportado do Panorama após a implantação. Dispensa o sha256 do XML gerado e exclui da comparação `/config/readonly`, cujos IDs o Panorama mantém (D23), e `/config/predefined` quando o original não a tem (conteúdo embutido que a leitura do candidate pela XML API devolve; `final_validation.strip_exported_predefined`). Todo o resto segue as 24 verificações.
+- **`validate --exported`:** valida um XML exportado do Panorama após a implantação. Dispensa o sha256 do XML gerado e exclui da comparação `/config/readonly`, cujos IDs o Panorama mantém (D23), e `/config/predefined` quando o original não a tem (conteúdo embutido que a leitura do candidate pela XML API devolve; `final_validation.strip_exported_predefined`). Todo o resto segue as mesmas verificações da validação final.
 
 ## D28. Fase 0: cópia local de grupos de Shared que variam por DG (0.3.0)
 

@@ -60,7 +60,7 @@ def deps():
 
 
 EXPECTED_DG = {
-    ("DG-RJ", "RJ-TAG"): DELETE_UNUSED,
+    ("DG-RJ", "RJ-TAG"): KEEP_LOCAL,
     ("DG-RJ", "SERVER"): CONSOLIDATE,
     ("DG-RJ", "SHADOW"): RENAME_MOVE,
     ("DG-RJ", "NAT-TARGET"): MOVE,

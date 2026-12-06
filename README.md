@@ -10,7 +10,19 @@ Repositório para este projeto e para futuros trabalhos em NGFW e Panorama. Nenh
 
 ## Status
 
-Etapas 1 a 8 implementadas e validadas em Panorama PAN-OS 11.1 (commit no Panorama de laboratório; **nenhum push para firewalls foi executado com esta ferramenta até hoje**). A versão 0.3.0 introduziu nomes por valor (`NOME-IP`, `NOME-FQDN`, `NOME-PROTOCOLO-PORTA`), herança de descrição na consolidação, fase 0 para mover objetos presos a grupos de Shared e verificador independente de IP, porta e application como bloqueio (docs/arquitetura.md D18, D20, D28 e D29). Desde a 0.3.2 (ainda sem homologação), o nome em conflito passou a ser `NOME_DG`, um objeto por DG; os nomes por valor deixaram de valer. A fase 0 e a 0.3.0 foram homologadas em um Panorama 11.1 de laboratório (fases 0 a 4 pela XML API, Validate Changes e `validate --exported` aprovados, commit no Panorama), sem push para firewalls nem ensaio de rollback; comportamentos e armadilhas observados em [`docs/homologacao-panorama-11.1.md`](docs/homologacao-panorama-11.1.md). Homologar antes de produção. Todos os modos implementados: `inventory`, `analyze`, `plan`, `apply`, `validate` e `compare` (relatório de diferenças entre dois XMLs, somente leitura, fora da sequência). Implantação em produção pela importação do XML final (`load config partial` só dos contêineres alterados, com pré-verificação estrita `compare --import-precheck`, conferência do `.sha256` e `validate --exported` antes do commit; **caminho ainda não homologado: nenhuma implantação em produção antes do ensaio aprovado no laboratório**); a XML API é o único caminho já homologado, usada no laboratório. Procedimento: [`docs/procedimento-uso-da-ferramenta.md`](docs/procedimento-uso-da-ferramenta.md); modelo de homologação, implantação e rollback: [`docs/modelo-etapa-09.md`](docs/modelo-etapa-09.md). Como a ferramenta foi construída (prompts por etapa e decisões): [`Procedimento_Panorama_Configuration_Analyzer.md`](Procedimento_Panorama_Configuration_Analyzer.md).
+Etapas 1 a 8 implementadas e validadas em Panorama PAN-OS 11.1 (commit no Panorama de laboratório; **nenhum push para firewalls foi executado com esta ferramenta até hoje**). A versão 0.3.0 introduziu nomes por valor (`NOME-IP`, `NOME-FQDN`, `NOME-PROTOCOLO-PORTA`), herança de descrição na consolidação, fase 0 para mover objetos presos a grupos de Shared e verificador independente de IP, porta e application como bloqueio (docs/arquitetura.md D18, D20, D28 e D29). Desde a 0.3.2 (ainda sem homologação), o nome em conflito passou a ser `NOME_DG`, um objeto por DG; os nomes por valor deixaram de valer. A 0.3.3 (ainda sem homologação) corrige o relatório `compare` (valores efetivos e vínculo de tráfego), o app com duas janelas, o build macOS e a criação de projeto pela skill, inclusive no Codex. A fase 0 e a 0.3.0 foram homologadas em um Panorama 11.1 de laboratório (fases 0 a 4 pela XML API, Validate Changes e `validate --exported` aprovados, commit no Panorama), sem push para firewalls nem ensaio de rollback; comportamentos e armadilhas observados em [`docs/homologacao-panorama-11.1.md`](docs/homologacao-panorama-11.1.md). Homologar antes de produção. Todos os modos implementados: `inventory`, `analyze`, `plan`, `apply`, `validate` e `compare` (relatório de diferenças entre dois XMLs, somente leitura, fora da sequência). Implantação em produção pela importação do XML final (`load config partial` só dos contêineres alterados, com pré-verificação estrita `compare --import-precheck`, conferência do `.sha256` e `validate --exported` antes do commit; **caminho ainda não homologado: nenhuma implantação em produção antes do ensaio aprovado no laboratório**); a XML API é o único caminho já homologado, usada no laboratório. Procedimento: [`docs/procedimento-uso-da-ferramenta.md`](docs/procedimento-uso-da-ferramenta.md); modelo de homologação, implantação e rollback: [`docs/modelo-etapa-09.md`](docs/modelo-etapa-09.md). Como a ferramenta foi construída (prompts por etapa e decisões): [`Procedimento_Panorama_Configuration_Analyzer.md`](Procedimento_Panorama_Configuration_Analyzer.md).
+
+## Criar um projeto
+
+Um procedimento por sistema, incluindo o uso no Claude Code e no Codex:
+
+- macOS: [docs/criar-projeto-macos.md](docs/criar-projeto-macos.md)
+- Linux: [docs/criar-projeto-linux.md](docs/criar-projeto-linux.md) (não executado)
+- Windows: [docs/criar-projeto-windows.md](docs/criar-projeto-windows.md) (não executado)
+
+## Codex
+
+O repositório traz [`AGENTS.md`](AGENTS.md) e a skill em `.agents/skills/panorama-cleanup/`, gerada por `scripts/build_skill.py`. Como no Claude Code, o que o agente lê vai para o provedor do modelo (no Codex, a OpenAI). A descoberta da skill e das instruções pelo Codex segue a documentação oficial consultada em 04/12/2026 e **ainda não foi verificada em uma sessão real**.
 
 ## Instalação
 
@@ -100,6 +112,7 @@ Cada etapa deve ser iniciada manualmente; nenhum modo inicia a próxima etapa au
 
 ```
 panorama_cleanup/   código-fonte (um módulo por responsabilidade)
+desktop.py          aplicativo de mesa (desktop_support.py: etapas, sessões e processos isolados)
 config/             settings.json
 input/              backups XML originais (somente leitura; fora do git)
 output/reports/     relatórios por execução: <run_id>/
@@ -107,7 +120,7 @@ output/xml/         XML transformado por execução (modo apply)
 cli/                comandos PAN-OS CLI / XML API gerados, por execução
 rollback/           material de rollback, por execução
 logs/               um log por execução
-scripts/            utilitários (check_env.py, build_skill.py, review_report.py)
+scripts/            utilitários (check_env.py, build_skill.py, build_macos.py, portable_cli.py, review_report.py)
 skill/              fonte das instruções da skill (claude.ai e plugin)
 claude-plugin/      plugin do Claude Code (SKILL.md gerado por build_skill.py)
 .claude-plugin/     marketplace do plugin

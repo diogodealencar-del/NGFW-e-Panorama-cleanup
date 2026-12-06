@@ -534,3 +534,14 @@ pull requests, issues e releases.
 - Antes de commit ou push, comparar o que será enviado com os backups do trabalho em curso.
   A lista de termos usada na comparação fica fora do repositório.
 - Na dúvida, não enviar e perguntar ao usuário.
+
+## 21. PROCEDIMENTOS POR SISTEMA E AGENTES
+
+Decisões do usuário (04/12/2026):
+
+- Toda mudança em instalação, criação de projeto, comandos ou uso com agente atualiza, no mesmo
+  trabalho, os três procedimentos: `docs/criar-projeto-macos.md`, `docs/criar-projeto-linux.md` e
+  `docs/criar-projeto-windows.md`. Cada um declara o que foi executado naquele sistema; o que não
+  foi executado é marcado como não executado.
+- O projeto deve funcionar também no Codex: manter `AGENTS.md` e a skill gerada em
+  `.agents/skills/panorama-cleanup/` (por `scripts/build_skill.py`) alinhados com este arquivo.

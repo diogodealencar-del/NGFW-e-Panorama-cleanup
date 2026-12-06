@@ -2,6 +2,7 @@
 
 Saídas:
 - claude-plugin/skills/panorama-cleanup/SKILL.md   (plugin do Claude Code; versionado no git)
+- .agents/skills/panorama-cleanup/SKILL.md           (Codex; mesmo texto do plugin; versionado no git)
 - dist/panorama-cleanup-skill-<versão>.zip           (claude.ai e agentes compatíveis com SKILL.md)
 
 O zip contém somente uma lista fechada de arquivos: SKILL.md, o pacote Python, a
@@ -30,6 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_SRC = ROOT / "skill"
 PLUGIN_SKILL = ROOT / "claude-plugin" / "skills" / "panorama-cleanup" / "SKILL.md"
+CODEX_SKILL = ROOT / ".agents" / "skills" / "panorama-cleanup" / "SKILL.md"
 PLUGIN_JSON = ROOT / "claude-plugin" / ".claude-plugin" / "plugin.json"
 DIST = ROOT / "dist"
 TOP = "panorama-cleanup"
@@ -206,6 +208,12 @@ def write_plugin_skill() -> bool:
     return old != text
 
 
+def write_codex_skill() -> None:
+    """Cópia da skill no caminho em que o Codex procura skills de repositório."""
+    CODEX_SKILL.parent.mkdir(parents=True, exist_ok=True)
+    CODEX_SKILL.write_text(render("plugin", version()), encoding="utf-8")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--sem-guias", action="store_true",
@@ -216,11 +224,13 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.check:
-            ok = PLUGIN_SKILL.read_text(encoding="utf-8") == render("plugin", version())
-            print("SKILL.md do plugin atualizado" if ok else
-                  "SKILL.md do plugin desatualizado: rode python scripts/build_skill.py")
+            text = render("plugin", version())
+            ok = all(p.is_file() and p.read_text(encoding="utf-8") == text for p in (PLUGIN_SKILL, CODEX_SKILL))
+            print("SKILL.md do plugin e do Codex atualizados" if ok else
+                  "SKILL.md do plugin ou do Codex desatualizado: rode python scripts/build_skill.py")
             return 0 if ok else 1
         changed = write_plugin_skill()
+        write_codex_skill()
         target = build_zip(with_guides=not args.sem_guias)
     except BuildError as exc:
         print(f"ERRO: {exc}", file=sys.stderr)
