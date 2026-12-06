@@ -36,3 +36,15 @@ def test_codex_skill_matches_plugin_skill():
 def test_skill_never_reuses_a_project_folder(path):
     text = _read(path)
     assert "PARADO" in text and 'mkdir -p "$W/input"\ncp ' not in text
+
+
+def test_skill_states_that_never_touch_types_stay_in_place():
+    """A skill diz ao agente o que o planejador já garante (NEVER_TOUCH_TYPES)."""
+    from panorama_cleanup.planner import NEVER_TOUCH_TYPES
+
+    assert "external-list" in NEVER_TOUCH_TYPES and "profile-group" in NEVER_TOUCH_TYPES
+    for path in (PROJECT_ROOT / "claude-plugin" / "skills" / "panorama-cleanup" / "SKILL.md",
+                 PROJECT_ROOT / ".agents" / "skills" / "panorama-cleanup" / "SKILL.md"):
+        text = path.read_text(encoding="utf-8")
+        assert "External Dynamic Lists (EDL)" in text and "Security Profile Groups" in text
+        assert "Não diga ao usuário que serão centralizados" in text
