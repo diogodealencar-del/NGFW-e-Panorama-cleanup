@@ -1,0 +1,17 @@
+name: Sugestão
+description: Novo recurso ou melhoria
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Que problema isto resolve?
+    validations: {required: true}
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+    validations: {required: true}
+  - type: markdown
+    attributes:
+      value: A prioridade do projeto é preservar a integridade das políticas. Recursos que alterem regras além da atualização estrita de referências não serão aceitos.

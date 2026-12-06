@@ -4,6 +4,16 @@ Ferramenta de análise, auditoria e saneamento de backups XML do Palo Alto Netwo
 
 As regras do projeto estão no [`CLAUDE.md`](CLAUDE.md). A prioridade absoluta é preservar a integridade das configurações e das políticas.
 
+## Aviso de segurança
+
+Esta ferramenta ajuda a preparar mudanças em configuração de firewall. Ela **não acessa o Panorama**, não faz commit nem push e nunca altera o XML original: trabalha sobre cópias e prova, por simulação, que políticas e valores efetivos não mudam. Quem implanta é você. Antes de usar em produção:
+
+- confira o que foi (e o que **não** foi) homologado na seção Status e em [`SECURITY.md`](SECURITY.md);
+- confira as exclusões contra o uso fora do backup (configuração local dos firewalls, scripts e integrações), que a ferramenta não enxerga;
+- ensaie e tenha reversão definida e janela aprovada.
+
+Contribuir: [`CONTRIBUTING.md`](CONTRIBUTING.md). Histórico de versões: [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Escopo do repositório
 
 Repositório para este projeto e para futuros trabalhos em NGFW e Panorama. Nenhum dado que identifique cliente entra no git: ver a [§20 do `CLAUDE.md`](CLAUDE.md#20-confidencialidade-do-repositório). Backups, relatórios e registros de execução ficam fora do repositório.
@@ -38,7 +48,7 @@ pipx install -e ~/panorama-cleanup          # comando `panorama-cleanup` em qual
 panorama-cleanup --version
 ```
 
-Sempre instale em modo editável (`-e`): `config/settings.json` e `docs/referencias/` são lidos do clone. O guia oficial da versão (`docs/referencias/pan-os-X.Y/ngfw-cli.md`) não vai no git: copie-o para o clone (ver `docs/referencias/README.md`). Sem ele, a Etapa 7 para.
+Instale em modo editável (`-e`): `docs/referencias/` (guia oficial de CLI) é lido do clone. Uma instalação não editável também funciona, mas só com `--workdir` (ou `PANORAMA_CLEANUP_HOME`), sem o guia de CLI. O guia oficial da versão (`docs/referencias/pan-os-X.Y/ngfw-cli.md`) não vai no git: copie-o para o clone (ver `docs/referencias/README.md`). Sem ele, a Etapa 7 para.
 
 Skill do Claude Code (plugin `panorama-cleanup` do marketplace `panorama-tools`, neste repositório):
 
