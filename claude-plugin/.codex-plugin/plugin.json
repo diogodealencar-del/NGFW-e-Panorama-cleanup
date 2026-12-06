@@ -1,0 +1,17 @@
+{
+  "name": "panorama-cleanup",
+  "version": "0.3.3",
+  "description": "Inventário, análise de dependências e saneamento de objetos de backups XML do Panorama Palo Alto, com centralização em Shared e validação de equivalência.",
+  "author": {
+    "name": "Diogo de Alencar"
+  },
+  "repository": "https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup",
+  "license": "MIT",
+  "keywords": ["palo-alto", "panorama", "pan-os", "firewall"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Panorama Cleanup",
+    "shortDescription": "Saneamento de objetos de backups do Panorama",
+    "developerName": "Diogo de Alencar"
+  }
+}

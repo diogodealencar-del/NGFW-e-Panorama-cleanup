@@ -33,6 +33,7 @@ SKILL_SRC = ROOT / "skill"
 PLUGIN_SKILL = ROOT / "claude-plugin" / "skills" / "panorama-cleanup" / "SKILL.md"
 CODEX_SKILL = ROOT / ".agents" / "skills" / "panorama-cleanup" / "SKILL.md"
 PLUGIN_JSON = ROOT / "claude-plugin" / ".claude-plugin" / "plugin.json"
+CODEX_PLUGIN_JSON = ROOT / "claude-plugin" / ".codex-plugin" / "plugin.json"
 DIST = ROOT / "dist"
 TOP = "panorama-cleanup"
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
@@ -68,10 +69,12 @@ class BuildError(Exception):
 def version() -> str:
     text = (ROOT / "panorama_cleanup" / "__init__.py").read_text(encoding="utf-8")
     v = re.search(r'__version__ = "([^"]+)"', text).group(1)
-    py = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
+    py = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
     plugin = json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))["version"]
-    if not v == py == plugin:
-        raise BuildError(f"versões divergentes: __init__ {v}, pyproject {py}, plugin.json {plugin}")
+    codex = json.loads(CODEX_PLUGIN_JSON.read_text(encoding="utf-8"))["version"]
+    if not v == py == plugin == codex:
+        raise BuildError(f"versões divergentes: __init__ {v}, pyproject {py}, plugin.json {plugin}, "
+                         f"plugin do Codex {codex}")
     return v
 
 

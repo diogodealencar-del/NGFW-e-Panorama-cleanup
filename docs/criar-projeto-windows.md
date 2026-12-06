@@ -61,12 +61,17 @@ cd $W
 claude
 ```
 
-**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`) antes de usar. Depois, instalar a skill no usuário (uma vez), com uma junção para o clone:
+**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`, `codex plugin marketplace remove panorama-tools` e o link `$HOME\.agents\skills\panorama-cleanup`, se existir) antes de usar. Depois, instalar o plugin (uma vez), direto do GitHub. O plugin traz só a skill: a ferramenta continua vindo do clone, que precisa estar na mesma versão.
 
 ```powershell
-New-Item -ItemType Directory -Force "$HOME\.agents\skills" | Out-Null
-New-Item -ItemType Junction -Path "$HOME\.agents\skills\panorama-cleanup" -Target "$HOME\panorama-cleanup\.agents\skills\panorama-cleanup"
+codex plugin marketplace add diogodealencar-del/NGFW-e-Panorama-cleanup
+codex plugin add panorama-cleanup@panorama-tools
+codex plugin list    # panorama-cleanup@panorama-tools: installed, enabled
 ```
+
+Atualizar junto com o clone: `git -C $HOME\panorama-cleanup pull` e `codex plugin marketplace upgrade panorama-tools`.
+
+> Não executado no Windows.
 
 Iniciar na pasta do projeto. O sandbox limita onde o Codex grava; **não limita o que ele lê nem o que vai para o provedor**:
 
