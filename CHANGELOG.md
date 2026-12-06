@@ -2,7 +2,10 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
-## [Não publicada]
+## [Não publicada] 0.3.4
+
+### Skill
+- "Decisões padrão" passa a dizer que EDLs, Security Profiles e Security Profile Groups ficam onde estão (nunca movidos, renomeados, consolidados nem excluídos), como a ferramenta já fazia. Evita o agente anunciar a centralização de EDLs.
 
 ### Uso e projeto
 - Plugin do Codex instalável direto do GitHub (`codex plugin marketplace add` e `codex plugin add`), pelo catálogo `.agents/plugins/marketplace.json`; substitui o link manual da skill nos procedimentos. O plugin traz só a skill: a ferramenta continua vindo do clone.
