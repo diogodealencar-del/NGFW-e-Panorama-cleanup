@@ -56,6 +56,8 @@ Antes: confirme que o contrato do cliente permite que trechos dos relatórios (n
 
 O bloco de criação da skill é para macOS e Linux. No Windows, crie o projeto por este roteiro (seção 2).
 
+**Chat do claude.ai:** o backup inteiro vai para a nuvem e a skill usada é o zip do release, não o plugin (ver `README.md`, "Skill para o claude.ai"). Este roteiro não se aplica ao chat.
+
 **Claude Code** (plugin instalado conforme o `README.md`; usa o Git Bash):
 
 ```powershell

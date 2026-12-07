@@ -5,9 +5,23 @@ description: Ferramenta determinística incluída (execute-a; nunca analise o XM
 
 <!-- Gerado por scripts/build_skill.py a partir de skill/. Não edite este arquivo: edite skill/ e rode o build. -->
 
-# Saneamento de objetos do Panorama (panorama-cleanup 0.3.4)
+# Saneamento de objetos do Panorama (panorama-cleanup 0.3.5)
 
 Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa por etapa, com aprovação explícita entre etapas. Prioridade absoluta: o comportamento das políticas de cada firewall não pode mudar. O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois.
+
+## Antes de tudo: esta versão é para o Claude Code e o Codex
+
+Esta é a versão da skill para agentes que rodam na máquina do usuário (Claude Code, Codex). Ela não traz a ferramenta: usa a instalada pelo clone. No chat do claude.ai ela não funciona. Antes de qualquer pergunta ao usuário, confira:
+
+```sh
+test -d /mnt/user-data && echo "CHAT DO CLAUDE.AI" || echo "MÁQUINA DO USUÁRIO"
+```
+
+Se aparecer `CHAT DO CLAUDE.AI` (ou se o backup veio anexado à conversa, em `/mnt/user-data/uploads/`), **pare**. Não peça `git clone` nem `pipx`, não crie pastas e não abra o backup. Diga ao usuário:
+
+1. Esta é a skill do plugin, feita para o Claude Code e o Codex; no chat, a ferramenta não pode ser instalada.
+2. A versão para o chat é o zip `panorama-cleanup-skill-<versão>-sem-guia.zip` publicado em https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest: ela traz a ferramenta dentro da skill.
+3. No claude.ai, desative ou remova o plugin "Panorama cleanup", envie o zip em Configurações → Capacidades → Skills, confirme que a execução de código está ligada e abra uma conversa nova com o XML anexado.
 
 ## Regras invioláveis
 

@@ -73,6 +73,10 @@ Desenvolvimento: `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && 
 
 ## Skill para o claude.ai (chat)
 
+No chat, use o **zip do release**, não o plugin. O plugin "Panorama cleanup" instalado no claude.ai a partir deste repositório traz a skill do Claude Code e do Codex, que não inclui a ferramenta e não funciona no chat (a partir da 0.3.5, ela avisa e para). Baixe `panorama-cleanup-skill-<versão>-sem-guia.zip` em [Releases](https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest), desative ou remova o plugin no claude.ai e envie o zip como skill. Mantenha só uma das duas ativa no chat.
+
+Para gerar o zip a partir do clone (com os guias de CLI presentes em `docs/referencias/`):
+
 ```sh
 .venv/bin/python scripts/build_skill.py     # gera dist/panorama-cleanup-skill-<versão>.zip
 ```
