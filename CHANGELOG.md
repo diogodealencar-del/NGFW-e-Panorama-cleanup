@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não publicado]
 
+### Skill
+- A skill do plugin (Claude Code e Codex) confere, antes de tudo, se está no chat do claude.ai e, se estiver, para e indica o zip do release em vez de pedir `git clone` e `pipx`. No chat, a skill certa é o zip; README e procedimentos explicam a diferença.
+
 ### Uso e projeto
 - CI executa, sem alteração, os blocos de `docs/criar-projeto-{linux,windows}.md` (seções 2 e 3) e de `docs/procedimento-windows-linux.md` (seções 5 a 7) com o XML fictício, em `ubuntu-latest` (bash) e `windows-latest` (PowerShell 7 e Windows PowerShell 5.1, padrão do Windows 10/11), até o APROVADO da Etapa 8 (`scripts/run_doc_procedures.py`). Os avisos de estado dos procedimentos passam a dizer o que a CI executa; uso em estação de usuário continua não executado.
 

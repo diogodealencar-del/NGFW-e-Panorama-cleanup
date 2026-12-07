@@ -48,3 +48,12 @@ def test_skill_states_that_never_touch_types_stay_in_place():
         text = path.read_text(encoding="utf-8")
         assert "External Dynamic Lists (EDL)" in text and "Security Profile Groups" in text
         assert "Não diga ao usuário que serão centralizados" in text
+
+
+def test_plugin_skill_stops_in_claude_ai_chat_and_points_to_release_zip():
+    plugin = (PROJECT_ROOT / "claude-plugin" / "skills" / "panorama-cleanup" / "SKILL.md").read_text(encoding="utf-8")
+    check = plugin.index("test -d /mnt/user-data")
+    # A conferência vem antes de qualquer pergunta ou instalação.
+    assert check < plugin.index("git clone") and check < plugin.index("Confidencialidade")
+    assert "releases/latest" in plugin and "sem-guia.zip" in plugin
+    assert "Não peça `git clone` nem `pipx`" in plugin
