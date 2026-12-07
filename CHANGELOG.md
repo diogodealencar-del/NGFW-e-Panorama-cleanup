@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [Não publicado]
+
+### Uso e projeto
+- CI executa, sem alteração, os blocos de `docs/criar-projeto-{linux,windows}.md` (seções 2 e 3) e de `docs/procedimento-windows-linux.md` (seções 5 a 7) com o XML fictício, em `ubuntu-latest` (bash) e `windows-latest` (PowerShell 7), até o APROVADO da Etapa 8 (`scripts/run_doc_procedures.py`). Os avisos de estado dos procedimentos passam a dizer o que a CI executa; uso em estação de usuário continua não executado.
+
 ## [0.3.4] - 2026-12-06
 
 ### Skill

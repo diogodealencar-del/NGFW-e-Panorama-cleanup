@@ -2,7 +2,7 @@
 
 Um **projeto** é a pasta de trabalho de um cliente/Panorama, fora do clone da ferramenta. Crie um por Panorama. Os nomes abaixo (`cliente-exemplo`) são fictícios.
 
-> **Estado da validação:** **não executado em Linux.** Os comandos foram derivados do roteiro de macOS. Antes do primeiro backup real, faça a [validação no primeiro uso](procedimento-windows-linux.md#8-validação-no-primeiro-uso-em-cada-sistema). O bloco equivalente da skill (versão 0.3.3) foi testado somente no macOS, com `uname` simulando Linux: **não executado em Linux**.
+> **Estado da validação:** os blocos das seções 2 e 3 são executados, sem alteração, pela CI do GitHub em Linux (`ubuntu-latest`, `scripts/run_doc_procedures.py`) com o XML fictício `panorama_deps.xml`, desde 07/12/2026: pastas `drwx------`, cópia `-rw-------`, sha256 e `AGENTS.md` conferidos, segunda execução recusada com `PARADO`. A conferência de ACL com `getfacl` não é feita. **Não executado numa estação Linux de usuário** nem com backup real: antes do primeiro backup real, faça a [validação no primeiro uso](procedimento-windows-linux.md#8-validação-no-primeiro-uso-em-cada-sistema). O bloco equivalente da skill (versão 0.3.3) foi testado somente no macOS, com `uname` simulando Linux: **não executado em Linux**.
 
 ## 1. Pré-requisitos
 
