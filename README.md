@@ -73,15 +73,20 @@ Desenvolvimento: `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && 
 
 ## Skill para o claude.ai (chat)
 
-No chat, use o **zip do release**, não o plugin. O plugin "Panorama cleanup" instalado no claude.ai a partir deste repositório traz a skill do Claude Code e do Codex, que não inclui a ferramenta e não funciona no chat (a partir da 0.3.5, ela avisa e para). Baixe `panorama-cleanup-skill-<versão>-sem-guia.zip` em [Releases](https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest), desative ou remova o plugin no claude.ai e envie o zip como skill. Mantenha só uma das duas ativa no chat.
+O ZIP da skill inclui a ferramenta Python e roda no ambiente remoto do Claude.ai, sem instalar a CLI na sua máquina. Baixe `panorama-cleanup-skill-<versão>-sem-guia.zip` em [Releases](https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest).
 
-Para gerar o zip a partir do clone (com os guias de CLI presentes em `docs/referencias/`):
+1. Em **Settings → Capabilities**, habilite **Code execution and file creation**.
+2. Em **Customize → Skills**, selecione **+ → Create skill → Upload a skill** e envie o ZIP. Se a skill do plugin **Panorama cleanup** estiver habilitada, desative-a para que o chat carregue somente a versão do ZIP. [Instruções da Anthropic](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
+3. Abra uma conversa nova com um XML fictício e peça: “Use a skill `panorama-cleanup` do ZIP. Rode `scripts/run.py --check` no ambiente do Claude.ai. Se aparecer `AMBIENTE OK`, faça o inventário e aguarde minha aprovação antes da análise de dependências.”
+
+Se o Claude responder que a ferramenta precisa rodar na sua máquina, confira qual variante está ativa. Essa mensagem pertence à skill do plugin, que usa a CLI instalada pelo clone. O ZIP público permite fazer o inventário e a análise. A Etapa 7 (geração de comandos) exige um pacote com o guia do PAN-OS aplicável.
+
+Para quem mantém o repositório, estes comandos geram os pacotes a partir do clone:
 
 ```sh
-.venv/bin/python scripts/build_skill.py     # gera dist/panorama-cleanup-skill-<versão>.zip
+.venv/bin/python scripts/build_skill.py --sem-guias  # pacote público
+.venv/bin/python scripts/build_skill.py             # inclui os guias presentes em docs/referencias/
 ```
-
-No claude.ai: **Settings → Capabilities**, ative a execução de código e, em **Skills**, envie o zip. Depois, numa conversa, anexe o export XML do Panorama e peça, por exemplo, "analise este backup do Panorama". A skill pergunta sobre confidencialidade antes de abrir o arquivo e conduz as etapas com aprovação entre elas. Relatórios, XML final e comandos ficam disponíveis para download.
 
 - O backup é enviado ao claude.ai: use somente quando o contrato do cliente permitir. No plugin do Claude Code, a ferramenta roda localmente e o backup não é enviado inteiro, **mas o que o agente lê (trechos de relatórios, logs e saídas, com nomes de objetos, IPs e Device Groups) vai para o provedor do modelo**. Confira se o contrato e a LGPD permitem isso; se não permitirem, rode a ferramenta direto no terminal, sem agente (ver Uso).
 - O zip leva o código, a configuração, o modelo da Etapa 9, o registro da homologação em Panorama 11.1, os guias de CLI presentes em `docs/referencias/` e a biblioteca Python pura `defusedxml`. O `lxml` e o `openpyxl` precisam existir no ambiente (o claude.ai aceita no máximo 200 arquivos no zip, e o `openpyxl` sozinho tem ~190); a skill confere com `run.py --check`.

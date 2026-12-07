@@ -65,7 +65,7 @@ Antes: confirme que o contrato do cliente permite que trechos dos relatórios (n
 
 A skill, quando cria o projeto, repete a seção 2: remove ACLs, restringe permissões, instala o `AGENTS.md` e para se a pasta já existir ou o clone não for encontrado no caminho informado (padrão `~/panorama-cleanup`).
 
-**Chat do claude.ai:** o backup inteiro vai para a nuvem e a skill usada é o zip do release, não o plugin (ver `README.md`, "Skill para o claude.ai"). Este roteiro não se aplica ao chat.
+**Chat do Claude.ai.** Para executar a ferramenta na nuvem, envie o ZIP da release em **Customize → Skills** e siga o [passo a passo do pacote para chat](../README.md#skill-para-o-claudeai-chat). O backup completo é enviado ao Claude.ai. A instalação pelo roteiro deste sistema se aplica à execução local.
 
 **Claude Code** (plugin instalado conforme o `README.md`):
 
