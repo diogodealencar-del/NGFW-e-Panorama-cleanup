@@ -35,7 +35,8 @@ CODEX_SKILL = ROOT / ".agents" / "skills" / "panorama-cleanup" / "SKILL.md"
 PLUGIN_JSON = ROOT / "claude-plugin" / ".claude-plugin" / "plugin.json"
 CODEX_PLUGIN_JSON = ROOT / "claude-plugin" / ".codex-plugin" / "plugin.json"
 DIST = ROOT / "dist"
-TOP = "panorama-cleanup"
+TOP = "panorama-cleanup-cloud"
+ARCHIVE_PREFIX = "panorama-cleanup-skill"
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 
 DESCRIPTION = (
@@ -86,7 +87,12 @@ def render(variant: str, ver: str) -> str:
     }
     for key, value in parts.items():
         text = text.replace("{{" + key + "}}", value)
-    for key, value in {**VARIANTS[variant], "VERSION": ver, "DESCRIPTION": DESCRIPTION}.items():
+    description = DESCRIPTION
+    if variant == "chat":
+        description = "Para execução remota no Claude.ai, sem CLI instalada na máquina do usuário. " + description
+    else:
+        description = DESCRIPTION.replace("Ferramenta determinística incluída", "Usa a CLI instalada no Claude Code ou Codex")
+    for key, value in {**VARIANTS[variant], "VERSION": ver, "DESCRIPTION": description}.items():
         text = text.replace("{{" + key + "}}", value)
     leftover = re.findall(r"\{\{[A-Z_0-9]+\}\}", text)
     if leftover:
@@ -195,7 +201,7 @@ def build_zip(out_dir: Path = DIST, with_guides: bool = True) -> Path:
     }
     files.append(("MANIFEST.json", (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()))
     out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f"{TOP}-skill-{ver}{'' if with_guides else '-sem-guia'}.zip"
+    target = out_dir / f"{ARCHIVE_PREFIX}-{ver}{'' if with_guides else '-sem-guia'}.zip"
     tmp = target.with_suffix(".zip.tmp")
     tmp.write_bytes(_zip_bytes([(f"{TOP}/{n}", b) for n, b in files]))
     tmp.replace(target)

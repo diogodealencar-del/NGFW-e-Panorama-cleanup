@@ -56,7 +56,7 @@ Antes: confirme que o contrato do cliente permite que trechos dos relatórios (n
 
 O bloco de criação da skill é para macOS e Linux. No Windows, crie o projeto por este roteiro (seção 2).
 
-**Chat do Claude.ai.** Para executar a ferramenta na nuvem, envie o ZIP da release em **Customize → Skills** e siga o [passo a passo do pacote para chat](../README.md#skill-para-o-claudeai-chat). O backup completo é enviado ao Claude.ai. A instalação pelo roteiro deste sistema se aplica à execução local.
+**Chat do Claude.ai.** Para executar a ferramenta na nuvem, envie o ZIP da skill `panorama-cleanup-cloud` em **Customize → Skills** e siga o [passo a passo do pacote para chat](../README.md#skill-para-o-claudeai-chat). O backup completo é enviado ao Claude.ai. A instalação pelo roteiro deste sistema se aplica à execução local.
 
 **Claude Code** (plugin instalado conforme o `README.md`; usa o Git Bash):
 

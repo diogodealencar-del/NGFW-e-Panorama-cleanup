@@ -1,5 +1,5 @@
 ---
-name: panorama-cleanup
+name: panorama-cleanup-cloud
 description: {{DESCRIPTION}}
 ---
 
@@ -17,7 +17,7 @@ Não aceite backups recortados ou editados à mão (por exemplo, sem templates):
 
 ## Ambiente
 
-`SKILL_DIR` é a pasta onde está este `SKILL.md` (por exemplo, `/mnt/skills/user/panorama-cleanup`). Na primeira mensagem, confira o ambiente:
+`SKILL_DIR` é a pasta onde está este `SKILL.md` (por exemplo, `/mnt/skills/user/panorama-cleanup-cloud`). Na primeira mensagem, confira o ambiente:
 
 ```sh
 python3 "$SKILL_DIR/scripts/run.py" --check
