@@ -38,6 +38,27 @@ jobs:
       - name: Skills em dia com as fontes
         run: python scripts/build_skill.py --check
 
+  roteiros:
+    # Executa os blocos de docs/criar-projeto-{linux,windows}.md e docs/procedimento-windows-linux.md
+    # exatamente como estão, com o XML fictício tests/fixtures/xml/panorama_deps.xml.
+    name: Roteiros dos procedimentos (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, shell: bash}
+          - {os: windows-latest, shell: pwsh}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Instalar
+        run: python -m pip install -e .
+      - name: Executar os roteiros documentados
+        run: python scripts/run_doc_procedures.py --shell ${{ matrix.shell }}
+
   higiene:
     name: Higiene do repositório público
     runs-on: ubuntu-latest
