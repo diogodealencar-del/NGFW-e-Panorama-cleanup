@@ -21,7 +21,7 @@ Se aparecer `CHAT DO CLAUDE.AI` (ou se o backup veio anexado à conversa, em `/m
 
 1. Esta é a skill do plugin, feita para o Claude Code e o Codex; no chat, a ferramenta não pode ser instalada.
 2. A versão para o chat é o zip `panorama-cleanup-skill-<versão>-sem-guia.zip` publicado em https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest: ela traz a ferramenta dentro da skill.
-3. No claude.ai, desative ou remova o plugin "Panorama cleanup", envie o zip em Configurações → Capacidades → Skills, confirme que a execução de código está ligada e abra uma conversa nova com o XML anexado.
+3. No Claude.ai, confirme que a execução de código está ativa e envie o ZIP em Customize → Skills. Em uma conversa nova, peça explicitamente a skill `panorama-cleanup-cloud` e solicite a execução de `scripts/run.py --check` antes de enviar um backup.
 
 {{REGRAS}}
 

@@ -1,11 +1,11 @@
 ---
 name: panorama-cleanup
-description: Ferramenta determinística incluída (execute-a; nunca analise o XML manualmente). Use para inventariar, analisar, limpar ou consolidar objetos (address, address group, service, service group, applications, tags etc.) de um backup XML do Panorama Palo Alto, centralizar objetos em Shared, resolver conflitos de nome entre Device Groups, gerar comandos XML API/CLI e validar o XML final ou um candidate exportado.
+description: Usa a CLI instalada no Claude Code ou Codex (execute-a; nunca analise o XML manualmente). Use para inventariar, analisar, limpar ou consolidar objetos (address, address group, service, service group, applications, tags etc.) de um backup XML do Panorama Palo Alto, centralizar objetos em Shared, resolver conflitos de nome entre Device Groups, gerar comandos XML API/CLI e validar o XML final ou um candidate exportado.
 ---
 
 <!-- Gerado por scripts/build_skill.py a partir de skill/. Não edite este arquivo: edite skill/ e rode o build. -->
 
-# Saneamento de objetos do Panorama (panorama-cleanup 0.3.5)
+# Saneamento de objetos do Panorama (panorama-cleanup 0.3.6)
 
 Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa por etapa, com aprovação explícita entre etapas. Prioridade absoluta: o comportamento das políticas de cada firewall não pode mudar. O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois.
 
@@ -21,7 +21,7 @@ Se aparecer `CHAT DO CLAUDE.AI` (ou se o backup veio anexado à conversa, em `/m
 
 1. Esta é a skill do plugin, feita para o Claude Code e o Codex; no chat, a ferramenta não pode ser instalada.
 2. A versão para o chat é o zip `panorama-cleanup-skill-<versão>-sem-guia.zip` publicado em https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest: ela traz a ferramenta dentro da skill.
-3. No claude.ai, desative ou remova o plugin "Panorama cleanup", envie o zip em Configurações → Capacidades → Skills, confirme que a execução de código está ligada e abra uma conversa nova com o XML anexado.
+3. No Claude.ai, confirme que a execução de código está ativa e envie o ZIP em Customize → Skills. Em uma conversa nova, peça explicitamente a skill `panorama-cleanup-cloud` e solicite a execução de `scripts/run.py --check` antes de enviar um backup.
 
 ## Regras invioláveis
 

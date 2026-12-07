@@ -56,7 +56,8 @@ def test_both_variants_render_without_placeholders():
         text = build_skill.render(variant, "0.0.0")
         assert "{{" not in text
         front = re.match(r"^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n", text)
-        assert front and front.group(1) == "panorama-cleanup"
+        expected_name = build_skill.TOP if variant == "chat" else "panorama-cleanup"
+        assert front and front.group(1) == expected_name
         assert len(front.group(2)) <= 1024
         assert "Regras invioláveis" in text and "Uma etapa por vez" in text
 

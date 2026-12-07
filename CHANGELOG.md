@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.6] - 2026-12-07
+
+### Skill
+- O ZIP para o Claude.ai registra a skill como `panorama-cleanup-cloud`, com o mesmo nome no manifesto e na pasta raiz. A documentação indica como chamar essa variante e verificar o ambiente com `scripts/run.py --check`.
+
 ## [0.3.5] - 2026-12-07
 
 ### Skill

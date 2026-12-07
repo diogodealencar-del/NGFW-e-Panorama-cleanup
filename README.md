@@ -73,11 +73,11 @@ Desenvolvimento: `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && 
 
 ## Skill para o claude.ai (chat)
 
-O ZIP da skill inclui a ferramenta Python e roda no ambiente remoto do Claude.ai, sem instalar a CLI na sua máquina. Baixe `panorama-cleanup-skill-<versão>-sem-guia.zip` em [Releases](https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest).
+A skill `panorama-cleanup-cloud` é a variante do Claude.ai. O ZIP inclui a ferramenta Python e roda no ambiente remoto do Claude.ai, sem instalar a CLI na sua máquina. Baixe `panorama-cleanup-skill-<versão>-sem-guia.zip` em [Releases](https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest).
 
 1. Em **Settings → Capabilities**, habilite **Code execution and file creation**.
-2. Em **Customize → Skills**, selecione **+ → Create skill → Upload a skill** e envie o ZIP. Se a skill do plugin **Panorama cleanup** estiver habilitada, desative-a para que o chat carregue somente a versão do ZIP. [Instruções da Anthropic](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
-3. Abra uma conversa nova com um XML fictício e peça: “Use a skill `panorama-cleanup` do ZIP. Rode `scripts/run.py --check` no ambiente do Claude.ai. Se aparecer `AMBIENTE OK`, faça o inventário e aguarde minha aprovação antes da análise de dependências.”
+2. Em **Customize → Skills**, selecione **+ → Create skill → Upload a skill** e envie o ZIP. Confira se `panorama-cleanup-cloud` aparece e está ativa na lista. Se instalou um ZIP anterior com o nome `panorama-cleanup`, desative essa versão no chat. [Instruções da Anthropic](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
+3. Abra uma conversa nova com um XML fictício e peça: “Use a skill `panorama-cleanup-cloud` do ZIP. Rode `scripts/run.py --check` no ambiente do Claude.ai. Se aparecer `AMBIENTE OK`, faça o inventário e aguarde minha aprovação antes da análise de dependências.”
 
 Se o Claude responder que a ferramenta precisa rodar na sua máquina, confira qual variante está ativa. Essa mensagem pertence à skill do plugin, que usa a CLI instalada pelo clone. O ZIP público permite fazer o inventário e a análise. A Etapa 7 (geração de comandos) exige um pacote com o guia do PAN-OS aplicável.
 
