@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.7] - 2026-12-07
+
+### Skill
+- O plugin inclui a ferramenta e direciona a skill selecionada no Claude Chat para o fluxo remoto. O inventário foi testado com o plugin extraído no macOS. O carregamento, o check do ambiente e o inventário com entrega do XLSX foram confirmados em sessão real do Claude Chat. A Etapa 7 fica indisponível no plugin público.
+
 ## [0.3.6] - 2026-12-07
 
 ### Skill
