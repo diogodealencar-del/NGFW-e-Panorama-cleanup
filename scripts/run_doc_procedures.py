@@ -14,7 +14,10 @@ Os blocos gravam em caminhos fixos do usuário (`~/Downloads/running-config.xml`
 do GitHub Actions (`GITHUB_ACTIONS=true`) ou, no bash, com `--home` apontando para uma pasta
 vazia, que vira o HOME dos blocos. Recusa se qualquer destino já existir.
 
-Uso: python scripts/run_doc_procedures.py --shell bash|pwsh [--home PASTA_VAZIA]
+`--shell pwsh` usa o PowerShell 7; `--shell powershell`, o Windows PowerShell 5.1, que é o padrão
+do Windows 10/11. Os blocos de Windows são os mesmos nos dois.
+
+Uso: python scripts/run_doc_procedures.py --shell bash|pwsh|powershell [--home PASTA_VAZIA]
 """
 
 from __future__ import annotations
@@ -95,7 +98,12 @@ PRELUDE = {
     "bash": "set -e\n",
     # Comando nativo com código de saída diferente de zero interrompe o script (PowerShell 7.3+).
     "pwsh": "$ErrorActionPreference = 'Stop'\n$PSNativeCommandUseErrorActionPreference = $true\n",
+    # O 5.1 não tem essa opção: uma etapa que falhe deixa a seguinte sem run e o erro aparece
+    # adiante; o código de saída do último comando vira o do script (SUFFIX) e os manifests
+    # de cada etapa são conferidos depois.
+    "powershell": "$ErrorActionPreference = 'Stop'\n",
 }
+SUFFIX = {"bash": "", "pwsh": "", "powershell": "\nexit $LASTEXITCODE\n"}
 
 
 def run(shell: str, code: str, env: dict, workdir: Path) -> subprocess.CompletedProcess:
@@ -106,8 +114,11 @@ def run(shell: str, code: str, env: dict, workdir: Path) -> subprocess.Completed
         cmd = ["bash", "--noprofile", "--norc", str(path)]
     else:
         path = workdir / "bloco.ps1"
-        path.write_text(PRELUDE[shell] + code, encoding="utf-8-sig")
-        cmd = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(path)]
+        path.write_text(PRELUDE[shell] + code + SUFFIX[shell], encoding="utf-8-sig")
+        cmd = [shell, "-NoProfile", "-NonInteractive", "-File", str(path)]
+        if shell == "powershell":
+            # Só para rodar o arquivo temporário; quem cola os blocos no console não precisa.
+            cmd[1:1] = ["-ExecutionPolicy", "Bypass"]
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     print(proc.stdout, end="")
     print(proc.stderr, end="", file=sys.stderr)
@@ -143,7 +154,7 @@ def check_private(shell: str, folder: Path, files: list) -> None:
 
 
 def targets(shell: str, home: Path) -> dict:
-    trabalho = Path("C:/pc") if shell == "pwsh" else home / "panorama-trabalho"
+    trabalho = home / "panorama-trabalho" if shell == "bash" else Path("C:/pc")
     return {
         "origem": home / "Downloads" / "running-config.xml",
         "clone": home / "panorama-cleanup",
@@ -161,7 +172,7 @@ def link_clone(clone: Path) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--shell", choices=("bash", "pwsh"), required=True)
+    parser.add_argument("--shell", choices=("bash", "pwsh", "powershell"), required=True)
     parser.add_argument("--home", type=Path, help="pasta vazia usada como HOME dos blocos (só bash)")
     args = parser.parse_args(argv)
 
