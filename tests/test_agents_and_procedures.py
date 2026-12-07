@@ -27,9 +27,10 @@ def test_agents_file_keeps_hard_rules_and_fits_codex_limit():
     assert len(text.encode("utf-8")) < 16 * 1024  # o Codex soma os AGENTS.md e corta em 32 KiB
 
 
-def test_codex_skill_matches_plugin_skill():
-    assert _read(".agents/skills/panorama-cleanup/SKILL.md") == _read(
-        "claude-plugin/skills/panorama-cleanup/SKILL.md")
+def test_codex_skill_uses_local_cli():
+    codex = _read(".agents/skills/panorama-cleanup/SKILL.md")
+    assert "claude-chat.md" not in codex
+    assert "panorama-cleanup --version" in codex
 
 
 @pytest.mark.parametrize("path", ["skill/plugin.md", ".agents/skills/panorama-cleanup/SKILL.md"])
@@ -50,10 +51,10 @@ def test_skill_states_that_never_touch_types_stay_in_place():
         assert "Não diga ao usuário que serão centralizados" in text
 
 
-def test_plugin_skill_stops_in_claude_ai_chat_and_points_to_release_zip():
-    plugin = (PROJECT_ROOT / "claude-plugin" / "skills" / "panorama-cleanup" / "SKILL.md").read_text(encoding="utf-8")
-    check = plugin.index("test -d /mnt/user-data")
-    # A conferência vem antes de qualquer pergunta ou instalação.
-    assert check < plugin.index("git clone") and check < plugin.index("Confidencialidade")
-    assert "releases/latest" in plugin and "sem-guia.zip" in plugin
-    assert "Não peça `git clone` nem `pipx`" in plugin
+def test_plugin_skill_routes_claude_chat_to_bundled_tool():
+    folder = PROJECT_ROOT / "claude-plugin" / "skills" / "panorama-cleanup"
+    plugin = (folder / "SKILL.md").read_text(encoding="utf-8")
+    chat = (folder / "claude-chat.md").read_text(encoding="utf-8")
+    assert plugin.index("leia `claude-chat.md`") < plugin.index("git clone")
+    assert 'scripts/run.py" --check' in chat
+    assert (folder / "scripts" / "run.py").is_file()

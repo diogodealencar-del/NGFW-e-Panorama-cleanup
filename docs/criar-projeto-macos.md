@@ -4,6 +4,8 @@ Um **projeto** é a pasta de trabalho de um cliente/Panorama, fora do clone da f
 
 > **Estado da validação:** os blocos de comando das seções 2 e 3 foram executados no macOS (zsh) em 04/12/2026 com um XML fictício: pastas `drwx------`, cópia `-rw-------`. O bloco equivalente da skill `panorama-cleanup` (versão 0.3.3) foi executado no macOS pelos testes automatizados, com XML fictício, inclusive a recusa na segunda execução. A remoção de uma ACL herdada de verdade não foi testada. O app (seção 5) e o uso no Codex e no Claude Code (seção 6) não foram executados com este roteiro.
 
+> **Plugin no Claude Chat (0.3.7):** carregamento, check do ambiente e inventário com entrega do XLSX confirmados em sessão real na nuvem. Etapa 7 indisponível no plugin público.
+
 ## 1. Pré-requisitos
 
 Ferramenta instalada (`panorama-cleanup --version`). Instalação: [`README.md`](../README.md#instalação) ou app `.dmg` ([`macos-executable.md`](macos-executable.md)).
@@ -65,7 +67,7 @@ Antes: confirme que o contrato do cliente permite que trechos dos relatórios (n
 
 A skill, quando cria o projeto, repete a seção 2: remove ACLs, restringe permissões, instala o `AGENTS.md` e para se a pasta já existir ou o clone não for encontrado no caminho informado (padrão `~/panorama-cleanup`).
 
-**Chat do Claude.ai.** Para executar a ferramenta na nuvem, envie o ZIP da skill `panorama-cleanup-cloud` em **Customize → Skills** e siga o [passo a passo do pacote para chat](../README.md#skill-para-o-claudeai-chat). O backup completo é enviado ao Claude.ai. A instalação pelo roteiro deste sistema se aplica à execução local.
+**Chat do Claude.ai.** Para executar a ferramenta na nuvem, use o plugin Panorama Cleanup 0.3.7 ou posterior, ou envie o ZIP da skill `panorama-cleanup-cloud` em **Customize → Skills** e siga o [passo a passo do pacote para chat](../README.md#skill-para-o-claudeai-chat). O backup completo é enviado ao Claude.ai. A instalação pelo roteiro deste sistema se aplica à execução local.
 
 **Claude Code** (plugin instalado conforme o `README.md`):
 
@@ -74,7 +76,7 @@ cd "$W"
 claude
 ```
 
-**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`, `codex plugin marketplace remove panorama-tools` e o link `~/.agents/skills/panorama-cleanup`, se existir) antes de usar. Depois, instalar o plugin (uma vez), direto do GitHub. O plugin traz só a skill: a ferramenta continua vindo do clone, que precisa estar na mesma versão.
+**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`, `codex plugin marketplace remove panorama-tools` e o link `~/.agents/skills/panorama-cleanup`, se existir) antes de usar. Depois, instalar o plugin (uma vez), direto do GitHub. Na sessão local, a skill usa a ferramenta instalada pelo clone, que precisa estar na mesma versão.
 
 ```sh
 codex plugin marketplace add diogodealencar-del/NGFW-e-Panorama-cleanup

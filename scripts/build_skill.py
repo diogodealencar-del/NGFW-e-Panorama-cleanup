@@ -50,7 +50,7 @@ DESCRIPTION = (
 # Bibliotecas Python puras levadas no zip: (distribuição, pacotes de import).
 # O claude.ai aceita no máximo 200 arquivos e nenhum zip aninhado: openpyxl (~190 arquivos)
 # e lxml vêm do ambiente; run.py --check confere e a skill orienta o pip install se faltar.
-VENDOR = (("defusedxml", ("defusedxml",)),)
+VENDOR = (("defusedxml", "0.7.1", ("defusedxml",)),)
 FROM_ENVIRONMENT = ("lxml", "openpyxl")
 
 VARIANTS = {
@@ -79,9 +79,10 @@ def version() -> str:
     return v
 
 
-def render(variant: str, ver: str) -> str:
+def render(variant: str, ver: str, *, codex: bool = False) -> str:
     text = (SKILL_SRC / f"{variant}.md").read_text(encoding="utf-8")
     parts = {
+        "AMBIENTE_CHAT": "" if codex else (SKILL_SRC / "partials" / "plugin-chat.md").read_text(encoding="utf-8").strip(),
         "REGRAS": (SKILL_SRC / "partials" / "regras.md").read_text(encoding="utf-8").strip(),
         "ETAPAS": (SKILL_SRC / "partials" / "etapas.md").read_text(encoding="utf-8").strip(),
     }
@@ -90,8 +91,10 @@ def render(variant: str, ver: str) -> str:
     description = DESCRIPTION
     if variant == "chat":
         description = "Para execução remota no Claude.ai, sem CLI instalada na máquina do usuário. " + description
+    elif codex:
+        description = DESCRIPTION.replace("Ferramenta determinística incluída", "Usa a CLI instalada pelo clone")
     else:
-        description = DESCRIPTION.replace("Ferramenta determinística incluída", "Usa a CLI instalada no Claude Code ou Codex")
+        description = "No Claude Chat, execute a ferramenta incluída; em sessão local, use a CLI instalada. " + DESCRIPTION
     for key, value in {**VARIANTS[variant], "VERSION": ver, "DESCRIPTION": description}.items():
         text = text.replace("{{" + key + "}}", value)
     leftover = re.findall(r"\{\{[A-Z_0-9]+\}\}", text)
@@ -114,11 +117,13 @@ def _git_commit() -> str:
 def _vendor_files():
     """[(caminho em scripts/_vendor/, bytes)] das bibliotecas puras e de suas licenças."""
     out = []
-    for dist_name, packages in VENDOR:
+    for dist_name, pinned_version, packages in VENDOR:
         try:
             dist = md.distribution(dist_name)
         except md.PackageNotFoundError:
             raise BuildError(f"{dist_name} não instalado no Python do build ({sys.executable})")
+        if dist.version != pinned_version:
+            raise BuildError(f"o build requer {dist_name}=={pinned_version}; encontrado {dist.version}")
         for f in dist.files or ():
             parts = Path(str(f)).parts
             path = Path(dist.locate_file(f))
@@ -192,7 +197,7 @@ def build_zip(out_dir: Path = DIST, with_guides: bool = True) -> Path:
     indisponível nesse pacote)."""
     ver = version()
     files, guides = collect(ver, with_guides)
-    vendored = {d: md.version(d) for d, _ in VENDOR}
+    vendored = {d: md.version(d) for d, _, _ in VENDOR}
     manifest = {
         "name": TOP, "version": ver, "source_commit": _git_commit(),
         "cli_guides": guides, "vendored": vendored,
@@ -217,10 +222,38 @@ def write_plugin_skill() -> bool:
     return old != text
 
 
+def plugin_runtime_files(ver: str):
+    """Recursos que o plugin disponibiliza à skill no sandbox do Claude Chat."""
+    files, _ = collect(ver, with_guides=False)
+    chat_body = render("chat", ver).split("---\n", 2)[2].lstrip()
+    return [("claude-chat.md", chat_body.encode("utf-8")),
+            *((name, data) for name, data in files if name != "SKILL.md")]
+
+
+def check_plugin_runtime_paths(expected: set[str]) -> None:
+    root = PLUGIN_SKILL.parent
+    existing = {
+        path.relative_to(root).as_posix()
+        for directory in ("docs", "scripts")
+        for path in (root / directory).rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+    stale = sorted(existing - expected)
+    if stale:
+        raise BuildError(f"remova os arquivos obsoletos do runtime do plugin: {', '.join(stale)}")
+
+
+def write_plugin_runtime(files: dict[str, bytes]) -> None:
+    for name, data in files.items():
+        path = PLUGIN_SKILL.parent / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
 def write_codex_skill() -> None:
     """Cópia da skill no caminho em que o Codex procura skills de repositório."""
     CODEX_SKILL.parent.mkdir(parents=True, exist_ok=True)
-    CODEX_SKILL.write_text(render("plugin", version()), encoding="utf-8")
+    CODEX_SKILL.write_text(render("plugin", version(), codex=True), encoding="utf-8")
 
 
 def main(argv=None) -> int:
@@ -229,17 +262,25 @@ def main(argv=None) -> int:
                         help="gera o zip sem os guias de CLI da Palo Alto (distribuição pública; "
                              "a Etapa 7 fica indisponível nesse pacote)")
     parser.add_argument("--check", action="store_true",
-                        help="só confere se o SKILL.md do plugin corresponde a skill/")
+                        help="confere as skills e o runtime gerados")
     args = parser.parse_args(argv)
     try:
+        ver = version()
+        files = dict(plugin_runtime_files(ver))
+        check_plugin_runtime_paths(set(files))
         if args.check:
             text = render("plugin", version())
-            ok = all(p.is_file() and p.read_text(encoding="utf-8") == text for p in (PLUGIN_SKILL, CODEX_SKILL))
+            ok = PLUGIN_SKILL.is_file() and PLUGIN_SKILL.read_text(encoding="utf-8") == text
+            ok = ok and CODEX_SKILL.is_file() and CODEX_SKILL.read_text(encoding="utf-8") == render("plugin", ver, codex=True)
+            ok = ok and all((PLUGIN_SKILL.parent / name).is_file()
+                            and (PLUGIN_SKILL.parent / name).read_bytes() == data
+                            for name, data in files.items())
             print("SKILL.md do plugin e do Codex atualizados" if ok else
                   "SKILL.md do plugin ou do Codex desatualizado: rode python scripts/build_skill.py")
             return 0 if ok else 1
         changed = write_plugin_skill()
         write_codex_skill()
+        write_plugin_runtime(files)
         target = build_zip(with_guides=not args.sem_guias)
     except BuildError as exc:
         print(f"ERRO: {exc}", file=sys.stderr)

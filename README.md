@@ -32,7 +32,7 @@ Um procedimento por sistema, incluindo o uso no Claude Code e no Codex:
 
 ## Codex
 
-O repositório traz [`AGENTS.md`](AGENTS.md) e a skill, gerada por `scripts/build_skill.py`, em dois formatos: `.agents/skills/panorama-cleanup/` (descoberta ao rodar o Codex dentro do clone) e o plugin `panorama-cleanup` do marketplace `panorama-tools` (`.agents/plugins/marketplace.json`), instalável direto do GitHub com `codex plugin marketplace add diogodealencar-del/NGFW-e-Panorama-cleanup` e `codex plugin add panorama-cleanup@panorama-tools`. O plugin traz só a skill; a ferramenta continua vindo do clone. Como no Claude Code, o que o agente lê vai para o provedor do modelo (no Codex, a OpenAI). A descoberta da skill e das instruções pelo Codex segue a documentação oficial consultada em 04/12/2026 e **ainda não foi verificada em uma sessão real**.
+O repositório traz [`AGENTS.md`](AGENTS.md) e a skill, gerada por `scripts/build_skill.py`, em dois formatos: `.agents/skills/panorama-cleanup/` (descoberta ao rodar o Codex dentro do clone) e o plugin `panorama-cleanup` do marketplace `panorama-tools` (`.agents/plugins/marketplace.json`), instalável direto do GitHub com `codex plugin marketplace add diogodealencar-del/NGFW-e-Panorama-cleanup` e `codex plugin add panorama-cleanup@panorama-tools`. Em sessões locais, a skill usa a ferramenta instalada pelo clone. Como no Claude Code, o que o agente lê vai para o provedor do modelo (no Codex, a OpenAI). A descoberta da skill e das instruções pelo Codex segue a documentação oficial consultada em 04/12/2026 e **ainda não foi verificada em uma sessão real**.
 
 ## Instalação
 
@@ -73,13 +73,13 @@ Desenvolvimento: `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && 
 
 ## Skill para o claude.ai (chat)
 
-A skill `panorama-cleanup-cloud` é a variante do Claude.ai. O ZIP inclui a ferramenta Python e roda no ambiente remoto do Claude.ai, sem instalar a CLI na sua máquina. Baixe `panorama-cleanup-skill-<versão>-sem-guia.zip` em [Releases](https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest).
+O plugin Panorama Cleanup a partir da versão 0.3.7 inclui a ferramenta para execução remota. O pacote extraído passou no inventário com XML fictício no macOS. Em uma sessão real do Claude Chat, foram confirmados o carregamento, o check do ambiente e o inventário com entrega do XLSX. Habilite a execução de código para testar o plugin. A skill avulsa `panorama-cleanup-cloud` também funciona nesse ambiente. O ZIP inclui a ferramenta Python e roda no ambiente remoto do Claude.ai, sem instalar a CLI na sua máquina. Baixe `panorama-cleanup-skill-<versão>-sem-guia.zip` em [Releases](https://github.com/diogodealencar-del/NGFW-e-Panorama-cleanup/releases/latest).
 
 1. Em **Settings → Capabilities**, habilite **Code execution and file creation**.
 2. Em **Customize → Skills**, selecione **+ → Create skill → Upload a skill** e envie o ZIP. Confira se `panorama-cleanup-cloud` aparece e está ativa na lista. Se instalou um ZIP anterior com o nome `panorama-cleanup`, desative essa versão no chat. [Instruções da Anthropic](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
 3. Abra uma conversa nova com um XML fictício e peça: “Use a skill `panorama-cleanup-cloud` do ZIP. Rode `scripts/run.py --check` no ambiente do Claude.ai. Se aparecer `AMBIENTE OK`, faça o inventário e aguarde minha aprovação antes da análise de dependências.”
 
-Se o Claude responder que a ferramenta precisa rodar na sua máquina, confira qual variante está ativa. Essa mensagem pertence à skill do plugin, que usa a CLI instalada pelo clone. O ZIP público permite fazer o inventário e a análise. A Etapa 7 (geração de comandos) exige um pacote com o guia do PAN-OS aplicável.
+Se o Claude responder que a ferramenta precisa rodar na sua máquina, confira se o plugin está na versão 0.3.7 ou posterior. No chat, a skill atualizada segue `claude-chat.md` e executa `scripts/run.py --check` no ambiente remoto. O ZIP público permite fazer o inventário e a análise. A Etapa 7 (geração de comandos) exige um pacote com o guia do PAN-OS aplicável.
 
 Para quem mantém o repositório, estes comandos geram os pacotes a partir do clone:
 

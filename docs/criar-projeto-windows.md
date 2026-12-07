@@ -4,6 +4,8 @@ Um **projeto** é a pasta de trabalho de um cliente/Panorama, fora do clone da f
 
 > **Estado da validação:** os blocos das seções 2 e 3 são executados, sem alteração, pela CI do GitHub em Windows (`windows-latest`, PowerShell 7 e Windows PowerShell 5.1, `scripts/run_doc_procedures.py`) com o XML fictício `panorama_deps.xml`, desde 07/12/2026: `icacls` deixa só o usuário na pasta, sha256 e `AGENTS.md` conferidos, segunda execução interrompida pelo `New-Item`. **Não executado numa estação Windows de usuário** nem com backup real: antes do primeiro backup real, faça a [validação no primeiro uso](procedimento-windows-linux.md#8-validação-no-primeiro-uso-em-cada-sistema). As mudanças da versão 0.3.3, inclusive a espera limitada do bloqueio entre janelas do app, foram testadas somente no macOS com o `msvcrt` simulado: **não executadas em Windows**.
 
+> **Plugin no Claude Chat (0.3.7):** carregamento, check do ambiente e inventário com entrega do XLSX confirmados em sessão real na nuvem. Etapa 7 indisponível no plugin público.
+
 ## 1. Pré-requisitos
 
 Ferramenta instalada (`panorama-cleanup --version`): [`procedimento-windows-linux.md`](procedimento-windows-linux.md), seções 1 e 3.
@@ -56,7 +58,7 @@ Antes: confirme que o contrato do cliente permite que trechos dos relatórios (n
 
 O bloco de criação da skill é para macOS e Linux. No Windows, crie o projeto por este roteiro (seção 2).
 
-**Chat do Claude.ai.** Para executar a ferramenta na nuvem, envie o ZIP da skill `panorama-cleanup-cloud` em **Customize → Skills** e siga o [passo a passo do pacote para chat](../README.md#skill-para-o-claudeai-chat). O backup completo é enviado ao Claude.ai. A instalação pelo roteiro deste sistema se aplica à execução local.
+**Chat do Claude.ai.** Para executar a ferramenta na nuvem, use o plugin Panorama Cleanup 0.3.7 ou posterior, ou envie o ZIP da skill `panorama-cleanup-cloud` em **Customize → Skills** e siga o [passo a passo do pacote para chat](../README.md#skill-para-o-claudeai-chat). O backup completo é enviado ao Claude.ai. A instalação pelo roteiro deste sistema se aplica à execução local.
 
 **Claude Code** (plugin instalado conforme o `README.md`; usa o Git Bash):
 
@@ -65,7 +67,7 @@ cd $W
 claude
 ```
 
-**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`, `codex plugin marketplace remove panorama-tools` e o link `$HOME\.agents\skills\panorama-cleanup`, se existir) antes de usar. Depois, instalar o plugin (uma vez), direto do GitHub. O plugin traz só a skill: a ferramenta continua vindo do clone, que precisa estar na mesma versão.
+**Codex** — antes, confira se não há cópias antigas da skill: `codex plugin list` e a pasta `.agents/skills` do seu usuário (inclusive `synced`). Versões anteriores à deste clone podem afirmar que nada sai da máquina, o que é falso: remova-as (`codex plugin remove panorama-cleanup@panorama-tools`, `codex plugin marketplace remove panorama-tools` e o link `$HOME\.agents\skills\panorama-cleanup`, se existir) antes de usar. Depois, instalar o plugin (uma vez), direto do GitHub. Na sessão local, a skill usa a ferramenta instalada pelo clone, que precisa estar na mesma versão.
 
 ```powershell
 codex plugin marketplace add diogodealencar-del/NGFW-e-Panorama-cleanup
