@@ -14,7 +14,7 @@ runner = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(runner)
 
 
-@pytest.mark.parametrize("shell", ["bash", "pwsh"])
+@pytest.mark.parametrize("shell", ["bash", "pwsh", "powershell"])
 def test_every_documented_block_is_found(shell):
     parts = runner.scripts_for(shell)
     assert set(parts) == {"criar", "inventario", "etapas"}
@@ -64,3 +64,9 @@ def test_refuses_when_a_target_already_exists(tmp_path, monkeypatch, capsys):
     assert runner.main(["--shell", "bash", "--home", str(home)]) == 2
     assert real.read_text(encoding="utf-8") == "backup real"
     assert "PARADO" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("shell", ["pwsh", "powershell"])
+def test_windows_powershell_51_runs_the_same_windows_blocks(shell):
+    assert runner.scripts_for(shell) == runner.scripts_for("pwsh")
+    assert runner.targets(shell, PROJECT_ROOT)["projeto"].parts[:2] == runner.targets("pwsh", PROJECT_ROOT)["projeto"].parts[:2]

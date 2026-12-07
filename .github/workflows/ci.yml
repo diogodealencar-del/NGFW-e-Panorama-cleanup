@@ -41,7 +41,7 @@ jobs:
   roteiros:
     # Executa os blocos de docs/criar-projeto-{linux,windows}.md e docs/procedimento-windows-linux.md
     # exatamente como estão, com o XML fictício tests/fixtures/xml/panorama_deps.xml.
-    name: Roteiros dos procedimentos (${{ matrix.os }})
+    name: Roteiros dos procedimentos (${{ matrix.os }}, ${{ matrix.shell }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -49,6 +49,7 @@ jobs:
         include:
           - {os: ubuntu-latest, shell: bash}
           - {os: windows-latest, shell: pwsh}
+          - {os: windows-latest, shell: powershell}  # Windows PowerShell 5.1, padrão do Windows 10/11
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
