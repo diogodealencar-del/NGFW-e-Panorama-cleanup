@@ -2,7 +2,7 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
-## [Não publicado]
+## [0.3.5] - 2026-12-07
 
 ### Skill
 - A skill do plugin (Claude Code e Codex) confere, antes de tudo, se está no chat do claude.ai e, se estiver, para e indica o zip do release em vez de pedir `git clone` e `pipx`. No chat, a skill certa é o zip; README e procedimentos explicam a diferença.
