@@ -2,13 +2,15 @@
 
 Um **projeto** é a pasta de trabalho de um cliente/Panorama, fora do clone da ferramenta. Crie um por Panorama. Os nomes abaixo (`cliente-exemplo`) são fictícios.
 
-> **Estado da validação:** os blocos das seções 2 e 3 são executados, sem alteração, pela CI do GitHub em Windows (`windows-latest`, PowerShell 7, `scripts/run_doc_procedures.py`) com o XML fictício `panorama_deps.xml`, desde 07/12/2026: `icacls` deixa só o usuário na pasta, sha256 e `AGENTS.md` conferidos, segunda execução interrompida pelo `New-Item`. **Não executado numa estação Windows de usuário**, nem no Windows PowerShell 5.1, nem com backup real: antes do primeiro backup real, faça a [validação no primeiro uso](procedimento-windows-linux.md#8-validação-no-primeiro-uso-em-cada-sistema). As mudanças da versão 0.3.3, inclusive a espera limitada do bloqueio entre janelas do app, foram testadas somente no macOS com o `msvcrt` simulado: **não executadas em Windows**.
+> **Estado da validação:** os blocos das seções 2 e 3 são executados, sem alteração, pela CI do GitHub em Windows (`windows-latest`, PowerShell 7 e Windows PowerShell 5.1, `scripts/run_doc_procedures.py`) com o XML fictício `panorama_deps.xml`, desde 07/12/2026: `icacls` deixa só o usuário na pasta, sha256 e `AGENTS.md` conferidos, segunda execução interrompida pelo `New-Item`. **Não executado numa estação Windows de usuário** nem com backup real: antes do primeiro backup real, faça a [validação no primeiro uso](procedimento-windows-linux.md#8-validação-no-primeiro-uso-em-cada-sistema). As mudanças da versão 0.3.3, inclusive a espera limitada do bloqueio entre janelas do app, foram testadas somente no macOS com o `msvcrt` simulado: **não executadas em Windows**.
 
 ## 1. Pré-requisitos
 
 Ferramenta instalada (`panorama-cleanup --version`): [`procedimento-windows-linux.md`](procedimento-windows-linux.md), seções 1 e 3.
 
 ## 2. Criar a pasta e copiar o backup
+
+Vale para o PowerShell 7 e para o Windows PowerShell 5.1. Abra o 5.1 pelo menu Iniciar: aberto de dentro de um terminal do PowerShell 7, ele pode não reconhecer o `Get-FileHash`.
 
 Use um caminho curto (limite de 260 caracteres). O backup traz hashes de senha e a configuração completa: o `icacls` abaixo remove a herança e deixa a pasta só para o seu usuário.
 
