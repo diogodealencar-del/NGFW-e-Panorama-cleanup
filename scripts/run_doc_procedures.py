@@ -119,6 +119,10 @@ def run(shell: str, code: str, env: dict, workdir: Path) -> subprocess.Completed
         if shell == "powershell":
             # Só para rodar o arquivo temporário; quem cola os blocos no console não precisa.
             cmd[1:1] = ["-ExecutionPolicy", "Bypass"]
+            # Aberto a partir do PowerShell 7 (o passo do Actions), o 5.1 herdaria o PSModulePath
+            # do 7 e carregaria módulos incompatíveis (Get-FileHash some). Sem a variável, ele
+            # monta o próprio caminho, como quando o usuário abre o Windows PowerShell pelo menu.
+            env = {k: v for k, v in env.items() if k.upper() != "PSMODULEPATH"}
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     print(proc.stdout, end="")
     print(proc.stderr, end="", file=sys.stderr)
