@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.8] - 2026-12-08
+
+### Skill
+- A Etapa 4 explica que o `plan-objects.csv` tem uma linha por objeto do inventário mais uma por cópia local da fase 0 (`CREATE_LOCAL_COPY`), e que os campos do resumo do plano não somam o total do inventário. Evita que o agente trate essa diferença esperada como inconsistência e bloqueie a etapa. O critério continua sendo `plan-verification.csv` com 0 diferenças. O procedimento de uso traz a mesma explicação.
+
 ## [0.3.7] - 2026-12-07
 
 ### Skill
