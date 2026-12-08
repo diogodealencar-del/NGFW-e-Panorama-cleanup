@@ -100,6 +100,12 @@ comportamento exato da 11.1.y.
     as fases 0 a 4). Na 0.3.9 o `validate --exported` lia essas marcações como alteração e
     reprovava o candidate; sem elas, aprovava. A partir da 0.3.10 o `--exported` as ignora quando o
     original não tem nenhuma. Depois do commit elas somem da running exportada.
+13. **O rollback pela XML API regenera UUIDs de regra** (teste de 08/12/2026). A carga do snapshot
+    salvo antes do teste (`type=op`, `<load><config><from>…</from></config></load>`, sem opção de
+    UUID) seguida de commit restaurou a running idêntica à de antes, exceto o UUID de parte das
+    regras, que mudou. O R2 do modelo da Etapa 9 passou a indicar a interface web com **Retain Rule
+    UUIDs** e a conferência com `compare --exported`. As opções `retain-rule-uuid` do `load config`
+    constam no guia da CLI como introduzidas no 12.1.
 
 ## 5. O que este teste não cobriu
 
@@ -110,7 +116,8 @@ comportamento exato da 11.1.y.
   novos e órfãos removidos (o `validate --exported` ignora o `readonly`; conferir no Validate Changes
   e numa exportação após o commit no laboratório), forma do `from-xpath` com `[@name='…']` pela CLI e
   a opção Retain Rule UUIDs da carga pela interface web.
-- Ensaio de rollback depois do commit (R2 e R3 do modelo da Etapa 9).
+- Rollback R2 pela interface web com Retain Rule UUIDs (o R2 só foi ensaiado pela XML API, sem
+  opção de UUID; ver item 13) e R3, que depende de push.
 - Arquivos `.cli` (CLI do Panorama 11.1 continua não validada; usar a XML API).
 - Comportamento exato do PAN-OS 11.1.y.
 - Ganho de desempenho com conexão HTTPS reutilizada ou `action=multi-config` (não implementados).
