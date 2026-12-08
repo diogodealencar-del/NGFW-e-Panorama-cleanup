@@ -799,9 +799,10 @@ está em `commands-index.csv`.
 
 - **Importação (caminho principal em produção):** dispensa acesso à API no Panorama de produção.
   Substitui contêineres inteiros: qualquer alteração feita no Panorama depois do backup nesses
-  contêineres é perdida (por isso o `01-precheck.md` é obrigatório). No laboratório, a carga
-  parcial de um backup gerou UUIDs novos para todas as regras; não se sabe se o mesmo ocorre ao
-  carregar o XML final no mesmo Panorama. O `validate --exported` confere os UUIDs antes do commit.
+  contêineres é perdida (por isso o `01-precheck.md` é obrigatório). No laboratório (11.1), a carga
+  manteve o UUID da running para toda regra de mesmo Device Group, rulebase e nome, e deu UUID
+  novo só às regras ausentes da running; a carga do XML final no mesmo Panorama ainda não foi
+  ensaiada. O `validate --exported` confere os UUIDs antes do commit.
 - **XML API:** altera só o necessário, operação por operação, e foi homologada no laboratório.
 - Os XPaths e os elementos vêm literalmente do XML validado. Aplicados em sequência sobre o
   backup, reproduzem exatamente o XML final; isso foi verificado por simulação neste run.
@@ -1011,8 +1012,8 @@ Contêineres alterados (from-xpath | to-xpath):
 
 - Substituição integral dos contêineres listados (inclusive rulebases dos DGs com referências
   atualizadas): alterações posteriores ao backup nesses contêineres são perdidas (item 1.2).
-- UUID das regras: no laboratório, a carga parcial de um backup gerou UUIDs novos para todas as
-  regras. A documentação do PAN-OS 11.1 ([Track Rules Within a Rulebase](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/policy/enumeration-of-rules-within-a-rulebase)) diz que o
+- UUID das regras: no laboratório (11.1), a carga parcial manteve o UUID da running para toda regra
+  de mesmo Device Group, rulebase e nome, e deu UUID novo só às regras ausentes da running. A documentação do PAN-OS 11.1 ([Track Rules Within a Rulebase](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/policy/enumeration-of-rules-within-a-rulebase)) diz que o
   Panorama considera iguais as regras com mesmo nome, rulebase e Device Group ao carregar uma
   configuração, e que na carga de snapshot nomeado pela interface web a opção **Retain Rule UUIDs**
   mantém os UUIDs. O comportamento do `load config partial` pela CLI não está documentado. O
