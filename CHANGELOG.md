@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.11] - 2026-12-08
+
+### Documentação
+- O rollback R2 do modelo da Etapa 9 passa a carregar o snapshot pela interface web com **Retain Rule UUIDs** marcada e a conferir os UUIDs com `compare --exported` contra o backup. No teste em laboratório Panorama 11.1, a carga do snapshot pela XML API sem opção de UUID restaurou a configuração, mas regenerou o UUID de parte das regras. O modelo registra que as opções `retain-rule-uuid` do `load config` constam no guia da CLI como introduzidas no 12.1 e que a opção da interface web ainda não foi ensaiada. O passo A9 e o relatório de homologação foram atualizados.
+
 ## [0.3.10] - 2026-12-08
 
 ### Validação

@@ -92,7 +92,7 @@ Ambiente: Panorama de laboratório com PAN-OS **<detail-version>**, a mesma deta
 | A6 | (Só se a CLI for usada) Validar a sintaxe CLI 11.1 | No laboratório, com o XML final carregado: `set cli config-output-format set` (operacional), `configure`, `show shared address`, `show device-group <DG-n> address-group` etc. | Linhas exibidas iguais às dos `.cli` |
 | A7 | Commit no laboratório | **Commit to Panorama** | Commit concluído; `readonly` atualizado pelo próprio Panorama |
 | A8 | Push de teste (se houver firewall de laboratório) | Push to Devices para o DG de laboratório. No firewall: `show config pushed-shared-policy` e os comandos de `80-testes-de-politica.cli`, comparando com a linha de base tirada antes do push | Saídas idênticas |
-| A9 | **Ensaio de rollback** | Executar R2 (seção 6) e, se possível, R3 | Configuração volta ao original: `plan` sobre o export idêntico ao aprovado |
+| A9 | **Ensaio de rollback** | Executar R2 (seção 6), pela interface web com **Retain Rule UUIDs** marcada, e, se possível, R3 | Configuração volta ao original: `plan` sobre o export idêntico ao aprovado e nenhuma regra com `UUID DIFERENTE` no `compare --exported` contra o export de A0 |
 
 A homologação só é aprovada com A3, A4, A5, A7 e A9 concluídos sem divergência (ver critérios na seção 8).
 
@@ -172,9 +172,22 @@ A ordem vai do menor para o maior impacto: <justificar a ordem; ex.: o DG piloto
 | Nível | Quando | Procedimento | Resultado esperado |
 |---|---|---|---|
 | **R1** — antes do commit | Falha no `run-xmlapi.sh`, No-go em B3, ou validação reprovada | Interface web: **Config > Revert Changes** (Revert All Changes) ou Panorama > Setup > Operations > **Revert to running Panorama configuration**. CLI: `revert config` (consta nas hierarquias do guia; validar a forma em Panorama 11.1 no passo A9) | Preview Changes vazio; candidate = running = original |
-| **R2** — após o commit, antes de qualquer push | Problema detectado após B4.1 | Panorama > Setup > Operations > **Load named Panorama configuration snapshot** `pre-limpeza-shared`, depois **Commit to Panorama**. Não use opções de regeneração de UUID (`regenerate-rule-uuid-all`) | Running = backup; `plan` sobre o export igual ao aprovado |
+| **R2** — após o commit, antes de qualquer push | Problema detectado após B4.1 | Panorama > Setup > Operations > **Load named Panorama configuration snapshot** `pre-limpeza-shared` com **Retain Rule UUIDs** marcada, depois **Commit to Panorama**. Não use opções de regeneração de UUID (`regenerate-rule-uuid-all`). Exporte a running e confira os UUIDs: `panorama-cleanup compare --exported --input <backup B1>.xml --modified <export após R2>.xml` (aviso UUID abaixo) | Running = backup, **com os mesmos UUIDs de regra**: o `compare` não lista nenhuma regra com `UUID DIFERENTE`; `plan` sobre o export igual ao aprovado |
 | **R3** — após push de um ou mais DGs | Teste B4.3 divergente, aumento de negação ou incidente | R2 e depois **Push to Devices** dos DGs já enviados, na ordem inversa | Testes de política idênticos à linha de base |
 | **R4** — Panorama indisponível | Panorama fora do ar durante a janela | Não altere os firewalls localmente. Aguarde o Panorama ou acione o suporte. O bundle B1.3 guarda a configuração dos firewalls | Firewalls mantêm a última configuração enviada |
+
+**Aviso sobre UUIDs no R2:** no teste em laboratório de 08/12/2026 (Panorama 11.1), a carga do
+snapshot pela XML API (`type=op`, `<load><config><from>…</from></config></load>`, sem opção de UUID)
+seguida de commit restaurou toda a configuração, mas regenerou o UUID de parte das regras. O que
+acompanha regras pelo UUID (relatórios, contagem de uso, auditoria de mudanças) perderia o
+histórico dessas regras. Por isso:
+- **Em 11.1, faça o R2 pela interface web** com a opção **Retain Rule UUIDs** marcada
+  ([Track Rules Within a Rulebase](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/policy/enumeration-of-rules-within-a-rulebase)).
+  Não use a carga pela XML API sem opção de UUID.
+- As opções `retain-rule-uuid` e `regenerate-rule-uuid-all` do `load config` constam no guia da CLI
+  como introduzidas no PAN-OS 12.1; não as use em 11.1.
+- A opção Retain Rule UUIDs ainda não foi ensaiada no laboratório. Ensaie-a no A9 e confira com o
+  `compare --exported` antes de contar com ela em produção.
 
 **Gatilhos de rollback:**
 - qualquer `FALHA` em `run-xmlapi.sh`;
