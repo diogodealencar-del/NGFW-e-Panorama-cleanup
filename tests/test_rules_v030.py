@@ -219,6 +219,27 @@ def test_phase0_not_used_when_group_is_used_by_shared_rule(write):
     assert compare_rules(original, result.tree).ok
 
 
+
+def test_phase0_skips_copy_of_group_unused_in_the_dg(write):
+    # G de Shared muda de valor no DG-A (X local), mas nada no DG-A usa G: a cópia local
+    # não teria uso. Ela não é criada (antes ia para Shared como G_DG-A, órfã); o X local
+    # vai para Shared como X_DG-A e nenhuma regra muda.
+    path = write(panorama({
+        "DG-A": "<address>" + addr("X", "10.1.1.1") + "</address>" + rule("RA", "X"),
+        "DG-B": rule("RB", "G"),
+    }, shared="<address>" + addr("X", "10.9.9.9") + "</address>"
+              "<address-group><entry name=\"G\"><static><member>X</member></static></entry></address-group>"))
+    original, lp = _plan(path)
+    assert lp.pairs == []
+    assert (_decision(lp, "DG-A", "X").action, _decision(lp, "DG-A", "X").new_name) == (RENAME_MOVE, "X_DG-A")
+    assert all(v[3] == 0 for v in lp.plan.verification)
+    result, ops = _apply(original, lp)
+    t = result.tree
+    assert not t.xpath("/config/shared/address-group/entry[@name='G_DG-A']")
+    assert t.xpath("/config/shared/address-group/entry[@name='G']/static/member/text()") == ["X"]
+    assert compare_rules(original, t).ok
+    assert not [o for o in ops if o["phase"] == 0]
+
 # --- verificador independente -----------------------------------------------------------
 
 def test_rule_equivalence_detects_ip_port_and_app_changes(write):
