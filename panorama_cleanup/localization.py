@@ -10,8 +10,9 @@ contexto, com o mesmo valor. A partir daí o planejador trata a cópia como qual
 objeto local em conflito: ela vai para Shared como G_DG (regras do DG atualizadas) e
 o X local fica livre para ir para Shared como X_DG. O G de Shared não muda.
 
-Uma cópia só é mantida se tiver uso no DG e se o planejamento conseguir movê-la
-(RENAME_MOVE ou CONSOLIDATE); as demais são descartadas e o planejamento é refeito sem elas, até
+Uma cópia só é mantida se tiver uso no DG, se o planejamento conseguir movê-la
+(RENAME_MOVE ou CONSOLIDATE) e se ao menos uma referência for atualizada para ela;
+as demais são descartadas e o planejamento é refeito sem elas, até
 estabilizar. Assim o XML final nunca contém cópias locais criadas aqui.
 
 Toda a prova de equivalência continua no planejador (effective_model) sobre o XML com
@@ -112,9 +113,13 @@ def _local_copy_key(inv, object_type, name, dg):
 
 
 def _useful(an, plan, key) -> bool:
-    """A cópia só fica se o planejamento a move e se ela tem uso no DG. Sem uso, ela seria
-    criada e excluída (ou iria para Shared como objeto órfão): não é criada."""
-    return plan.decisions[key].action in KEPT_ACTIONS and an.usage[key].status != "UNUSED"
+    """A cópia só fica se o planejamento a move, se ela tem uso no DG e se ao menos uma
+    referência (de regra ou de objeto) passa a apontar para ela. Sem uso, ou quando todas
+    as referências que a alcançam resolvem para outro objeto no contexto, ela iria para
+    Shared como objeto órfão: não é criada."""
+    if plan.decisions[key].action not in KEPT_ACTIONS or an.usage[key].status == "UNUSED":
+        return False
+    return any(u["target"] == key for u in list(plan.rule_updates) + list(plan.object_updates))
 
 
 def plan_with_localization(original, max_rounds: int = 20) -> Localized:

@@ -300,3 +300,17 @@ def test_three_dgs_two_equal_one_different_without_shared_homonym_each_get_own_n
         members = result.tree.xpath(
             f"//device-group/entry[@name='{dg}']//rules/entry/service/member/text()")
         assert members == ["S_" + dg]
+
+
+def test_phase0_copy_kept_only_when_a_reference_is_redirected_to_it():
+    # Cópia com uso e movida, mas sem nenhuma referência atualizada para ela (todas as que a
+    # alcançam resolvem para outro objeto no contexto): iria para Shared órfã; é descartada.
+    from types import SimpleNamespace as NS
+
+    from panorama_cleanup.localization import _useful
+    an = NS(usage={0: NS(status="USED"), 1: NS(status="USED"), 2: NS(status="UNUSED")})
+    plan = NS(decisions={0: NS(action=RENAME_MOVE), 1: NS(action=RENAME_MOVE), 2: NS(action=RENAME_MOVE)},
+              rule_updates=[{"target": 0}], object_updates=[{"target": 2}])
+    assert _useful(an, plan, 0)
+    assert not _useful(an, plan, 1)
+    assert not _useful(an, plan, 2)
