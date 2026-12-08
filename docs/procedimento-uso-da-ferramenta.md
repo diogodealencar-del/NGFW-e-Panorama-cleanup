@@ -185,6 +185,8 @@ python -m panorama_cleanup plan --input "$B" --analysis "$(ultimo analyze)"
 - os objetos mantidos nos DGs;
 - as exclusões de não utilizados (fase 4).
 
+O `plan-objects.csv` tem mais linhas que o inventário: além de uma linha por objeto inventariado, há uma por cópia local da fase 0 (grupo de Shared com valor próprio no DG; operação `CREATE_LOCAL_COPY`). A conta que fecha é: linhas do plano = objetos do inventário + operações `CREATE_LOCAL_COPY`. Os campos do resumo do plano não somam o total do inventário (`dg_objects` já inclui as cópias da fase 0, e a ação `KEEP` não aparece no resumo); essa diferença é esperada e não é inconsistência.
+
 ### Etapa 5 — Conversão para Shared (gera XML novo)
 
 ```sh

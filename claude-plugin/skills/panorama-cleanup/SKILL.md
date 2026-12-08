@@ -5,7 +5,7 @@ description: No Claude Chat, execute a ferramenta incluída; em sessão local, u
 
 <!-- Gerado por scripts/build_skill.py a partir de skill/. Não edite este arquivo: edite skill/ e rode o build. -->
 
-# Saneamento de objetos do Panorama (panorama-cleanup 0.3.7)
+# Saneamento de objetos do Panorama (panorama-cleanup 0.3.8)
 
 Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa por etapa, com aprovação explícita entre etapas. Prioridade absoluta: o comportamento das políticas de cada firewall não pode mudar. O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois.
 
@@ -108,7 +108,7 @@ SESSAO
 |---|---|---|
 | 2 Inventário | `PC inventory --input "$B"` | Versão do PAN-OS; hierarquia de DGs (pai `UNKNOWN` = alerta); reconciliação toda `yes`; contêineres não reconhecidos |
 | 3 Análise | `PC analyze --input "$B" --inventory "$(ultimo inventory)"` | `unresolved-references.csv` (todo "verificar" exige análise manual); UNKNOWN e motivos; `context-dependent-objects.csv` |
-| 4 Plano | `PC plan --input "$B" --analysis "$(ultimo analyze)"` | `plan-verification.csv` com **0 diferenças**; nomes novos em `renamed-objects.csv` (`NOME_DG`); descrições locais que perdem para a de Shared (`notes` em `deleted-objects.csv`); `kept-local-objects.csv`; exclusões da fase 4 |
+| 4 Plano | `PC plan --input "$B" --analysis "$(ultimo analyze)"` | `plan-verification.csv` com **0 diferenças**; nomes novos em `renamed-objects.csv` (`NOME_DG`); descrições locais que perdem para a de Shared (`notes` em `deleted-objects.csv`); `kept-local-objects.csv`; exclusões da fase 4. O `plan-objects.csv` tem uma linha por objeto do inventário mais uma por cópia local da fase 0 (`CREATE_LOCAL_COPY` em `plan-operations.csv`): linhas do plano = objetos do inventário + cópias da fase 0. Os campos do resumo do plano não somam o total do inventário (`dg_objects` inclui as cópias da fase 0; `KEEP` não aparece no resumo). Essa diferença é esperada e não bloqueia a etapa; o critério é `plan-verification.csv` |
 | 5 Conversão | `PC apply --input "$B" --plan "$(ultimo plan)"` | `integrity-checks.csv` todo OK (inclui "todas as atualizações de referência do plano aplicadas" e "grupos remanescentes"); leia `reference-updates.csv` inteiro: nenhuma linha "NÃO APLICADO"; `policy-comparison.csv` |
 | 6 Não utilizados | `PC apply --stage cleanup --keep-type tag --input "$B" --plan "$(ultimo plan)" --from-run "$(ultimo apply)"` | `integrity-checks.csv` todo OK; `unused-review.csv`; tags mantidas. Outro tipo mantido (ex.: `--keep-type schedule`, `--keep-type log-settings/profiles`) só por decisão do usuário, registrada; confira no `deleted-objects.csv` que nenhum objeto desses tipos aparece |
 | 7 Comandos | `PC plan --stage commands --input "$B" --plan "$(ultimo plan)" --convert-run "$(ultimo apply)" --cleanup-run "$(ultimo apply-cleanup)"` | `generation-checks.csv` todo OK (inclui "todo arquivo de fase gerado consta da ordem de execução do 00-LEIA-ME.md"); se "CLI validada para PAN-OS X.Y" estiver PENDENTE, implantar só pela XML API |
