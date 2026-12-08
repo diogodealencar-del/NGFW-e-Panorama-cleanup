@@ -251,7 +251,7 @@ Qualquer falha resulta em NÃO APROVADO, e o modo termina com código 1.
 ## D27. Homologação (Etapa 9)
 
 - **Testes de política:** `policy_tests.py` gera `test security-policy-match` / `test nat-policy-match` para as regras com referência renomeada e para até 40 regras por DG que usam objetos consolidados ou movidos, nos contextos de firewall de cada DG. O método é comparar a saída antes e depois, sem prever resultado. A sintaxe é conferida contra a hierarquia operacional 11.1 (firewall), aceitando subconjuntos dos parâmetros documentados na ordem documentada.
-- **`validate --exported`:** valida um XML exportado do Panorama após a implantação. Dispensa o sha256 do XML gerado e exclui da comparação `/config/readonly`, cujos IDs o Panorama mantém (D23), e `/config/predefined` quando o original não a tem (conteúdo embutido que a leitura do candidate pela XML API devolve; `final_validation.strip_exported_predefined`). Todo o resto segue as mesmas verificações da validação final.
+- **`validate --exported`:** valida um XML exportado do Panorama após a implantação. Dispensa o sha256 do XML gerado e exclui da comparação `/config/readonly`, cujos IDs o Panorama mantém (D23), e `/config/predefined` quando o original não a tem (conteúdo embutido que a leitura do candidate pela XML API devolve; `final_validation.strip_exported_predefined`). Também remove os atributos `admin`, `dirtyId` e `time`, que o Panorama põe em cada elemento alterado e na raiz do candidate ainda não commitado, quando o original não tem nenhum deles (`final_validation.strip_exported_change_marks`). Todo o resto segue as mesmas verificações da validação final.
 
 ## D28. Fase 0: cópia local de grupos de Shared que variam por DG (0.3.0)
 

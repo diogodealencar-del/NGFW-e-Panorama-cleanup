@@ -959,7 +959,7 @@ def run_validate(input_path, modified_path, plan_dir, convert_dir, cleanup_dir, 
     import json
 
     from panorama_cleanup.final_validation import (
-        APPROVED, Authorized, strip_exported_predefined, validate_final,
+        APPROVED, Authorized, strip_exported_change_marks, strip_exported_predefined, validate_final,
     )
     from panorama_cleanup.report_generator import write_validation_reports
 
@@ -999,6 +999,7 @@ def run_validate(input_path, modified_path, plan_dir, convert_dir, cleanup_dir, 
 
         final = parse_backup(modified_path)
         predefined_removed = exported and strip_exported_predefined(lp.tree, final)
+        marks_removed = strip_exported_change_marks(lp.tree, final) if exported else 0
         # Base: original + cópias locais da fase 0 (transparentes); as verificações de
         # estrutura e origem dos objetos seguem o plano. A verificação independente de
         # IP, porta e application é feita contra o ORIGINAL verdadeiro.
@@ -1007,6 +1008,9 @@ def run_validate(input_path, modified_path, plan_dir, convert_dir, cleanup_dir, 
         if predefined_removed:
             v.add("estrutura", "/config/predefined do XML exportado ignorada (conteúdo embutido do "
                   "Panorama, ausente no original)", True, "leitura por type=config&action=get")
+        if marks_removed:
+            v.add("estrutura", "marcações admin/dirtyId/time do candidate não commitado ignoradas "
+                  "(ausentes no original)", True, f"{marks_removed} elementos")
         eq = _rule_equivalence_check(original, final)
         v.add("independente", eq.name, eq.passed, eq.detail)
         verify_unchanged(ctx.input_path, ctx.input_sha256)

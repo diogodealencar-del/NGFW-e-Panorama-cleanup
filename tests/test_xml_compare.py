@@ -143,6 +143,19 @@ def test_exported_ignores_readonly_and_predefined():
     assert any("predefined" in w for w in c.warnings)
 
 
+def test_exported_ignores_candidate_change_marks():
+    orig = make(dg_objects=BASE_DG)
+    mod = make(dg_objects=BASE_DG)
+    root = mod.getroot()
+    for el in [root] + list(root.iter("entry"))[:2]:
+        el.set("admin", "adm"); el.set("dirtyId", "7"); el.set("time", "2026/01/01 00:00:00")
+    assert compare_trees(orig, mod).verdict == VERDICT_DIFF
+    c = compare_trees(orig, mod, exported=True)
+    assert c.verdict == VERDICT_CLEAN
+    assert any("dirtyId" in w for w in c.warnings)
+    assert root.get("dirtyId") == "7"
+
+
 def test_inputs_trees_are_not_modified():
     orig, mod = make(dg_objects=BASE_DG), make(dg_objects=BASE_DG, extra="<predefined/>")
     before = etree.tostring(orig)

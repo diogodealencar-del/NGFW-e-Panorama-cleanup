@@ -71,9 +71,11 @@ class Comparison:
 
 
 def compare_trees(original, modified, exported: bool = False) -> Comparison:
-    """Compara duas árvores já lidas. exported: XML exportado do Panorama (ignora /config/readonly
-    e /config/predefined ausente no original); as árvores recebidas não são alteradas."""
-    from panorama_cleanup.final_validation import strip_exported_predefined
+    """Compara duas árvores já lidas. exported: XML exportado do Panorama (ignora /config/readonly,
+    /config/predefined e as marcações admin/dirtyId/time ausentes no original); as árvores
+    recebidas não são alteradas."""
+    from panorama_cleanup.final_validation import (
+        strip_exported_change_marks, strip_exported_predefined)
 
     cmp = Comparison()
     original, modified = copy.deepcopy(original), copy.deepcopy(modified)
@@ -83,6 +85,10 @@ def compare_trees(original, modified, exported: bool = False) -> Comparison:
         if strip_exported_predefined(original, modified):
             cmp.warnings.append("/config/predefined do XML exportado ignorada (conteúdo embutido "
                                 "do Panorama, ausente no original)")
+        marks = strip_exported_change_marks(original, modified)
+        if marks:
+            cmp.warnings.append(f"marcações admin/dirtyId/time do candidate não commitado ignoradas "
+                                f"em {marks} elementos (ausentes no original)")
     an_o, an_m = run_analysis(original), run_analysis(modified)
     state_o = State(objects_from_inventory(an_o.inventory), an_o.inventory.device_groups)
     state_m = State(objects_from_inventory(an_m.inventory), an_m.inventory.device_groups)
