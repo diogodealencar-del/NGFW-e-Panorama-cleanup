@@ -219,6 +219,27 @@ def test_phase0_not_used_when_group_is_used_by_shared_rule(write):
     assert compare_rules(original, result.tree).ok
 
 
+
+def test_phase0_skips_copy_of_group_unused_in_the_dg(write):
+    # G de Shared muda de valor no DG-A (X local), mas nada no DG-A usa G: a cópia local
+    # não teria uso. Ela não é criada (antes ia para Shared como G_DG-A, órfã); o X local
+    # vai para Shared como X_DG-A e nenhuma regra muda.
+    path = write(panorama({
+        "DG-A": "<address>" + addr("X", "10.1.1.1") + "</address>" + rule("RA", "X"),
+        "DG-B": rule("RB", "G"),
+    }, shared="<address>" + addr("X", "10.9.9.9") + "</address>"
+              "<address-group><entry name=\"G\"><static><member>X</member></static></entry></address-group>"))
+    original, lp = _plan(path)
+    assert lp.pairs == []
+    assert (_decision(lp, "DG-A", "X").action, _decision(lp, "DG-A", "X").new_name) == (RENAME_MOVE, "X_DG-A")
+    assert all(v[3] == 0 for v in lp.plan.verification)
+    result, ops = _apply(original, lp)
+    t = result.tree
+    assert not t.xpath("/config/shared/address-group/entry[@name='G_DG-A']")
+    assert t.xpath("/config/shared/address-group/entry[@name='G']/static/member/text()") == ["X"]
+    assert compare_rules(original, t).ok
+    assert not [o for o in ops if o["phase"] == 0]
+
 # --- verificador independente -----------------------------------------------------------
 
 def test_rule_equivalence_detects_ip_port_and_app_changes(write):
@@ -279,3 +300,56 @@ def test_three_dgs_two_equal_one_different_without_shared_homonym_each_get_own_n
         members = result.tree.xpath(
             f"//device-group/entry[@name='{dg}']//rules/entry/service/member/text()")
         assert members == ["S_" + dg]
+
+
+def _no_orphan_copy(original, lp, name):
+    # A cópia não é criada nem vai para Shared; nenhuma regra muda.
+    assert lp.pairs == []
+    assert all(v[3] == 0 for v in lp.plan.verification)
+    result, ops = _apply(original, lp)
+    assert not result.tree.xpath(f"/config/shared/address-group/entry[@name='{name}']")
+    assert not [o for o in ops if o["phase"] == 0]
+    assert compare_rules(original, result.tree).ok
+
+
+def test_phase0_discards_used_copy_without_redirected_reference(write):
+    # O G de Shared muda de valor no DG-A, e o P de Shared (que contém G) é usado: a cópia
+    # de G no DG-A conta como usada. Mas no DG-A o nome P resolve para o P local, então
+    # nenhuma referência passa a apontar para a cópia; ela iria órfã para Shared (G_DG-A).
+    path = write(panorama({
+        "DG-A": "<address>" + addr("X", "192.0.2.1") + "</address>"
+                '<address-group><entry name="P"><static><member>X</member></static></entry>'
+                "</address-group>" + rule("RA", "P"),
+        "DG-B": rule("RB", "P"),
+    }, shared="<address>" + addr("X", "198.51.100.9") + "</address>"
+              '<address-group><entry name="G"><static><member>X</member></static></entry>'
+              '<entry name="P"><static><member>G</member></static></entry></address-group>'))
+    original, lp = _plan(path)
+    assert (_decision(lp, "DG-A", "X").action, _decision(lp, "DG-A", "X").new_name) == (RENAME_MOVE, "X_DG-A")
+    _no_orphan_copy(original, lp, "G_DG-A")
+
+
+def test_phase0_copy_referenced_only_by_object_deleted_as_unused_is_kept(write):
+    # Limitação conhecida: a cópia de G no DG-A conta como usada (H, do DG pai, é usado no
+    # DG-B), e a única referência atualizada para ela vem de U, grupo sem uso do DG-A. A
+    # cópia é mantida: sem ela, U mudaria de valor na fase 3 e X e U ficariam no DG.
+    # X vai para Shared e U sai na fase 4, mas G_DG-A fica sem referência em Shared depois
+    # da Etapa 6. Excluir G_DG-A na fase 4 junto com U é melhoria pendente.
+    path = write(panorama({
+        "DG-P": '<address-group><entry name="H"><static><member>G</member></static></entry>'
+                "</address-group>",
+        "DG-A": "<address>" + addr("X", "192.0.2.1") + "</address>"
+                '<address-group><entry name="U"><static><member>G</member></static></entry>'
+                "</address-group>" + rule("RA", "X"),
+        "DG-B": rule("RB", "H"),
+    }, shared="<address>" + addr("X", "198.51.100.9") + "</address>"
+              '<address-group><entry name="G"><static><member>X</member></static></entry></address-group>',
+        parents={"DG-A": "DG-P", "DG-B": "DG-P"}))
+    original, lp = _plan(path)
+    assert lp.pairs == [("address-group", "G", "DG-A")]
+    assert (_decision(lp, "DG-A", "X").action, _decision(lp, "DG-A", "X").new_name) == (RENAME_MOVE, "X_DG-A")
+    assert _decision(lp, "DG-A", "U").action == "DELETE_UNUSED"
+    assert (_decision(lp, "DG-A", "G").action, _decision(lp, "DG-A", "G").new_name) == (RENAME_MOVE, "G_DG-A")
+    assert all(v[3] == 0 for v in lp.plan.verification)
+    result, _ = _apply(original, lp)
+    assert compare_rules(original, result.tree).ok

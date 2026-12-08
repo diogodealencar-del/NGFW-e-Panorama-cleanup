@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.9] - 2026-12-08
+
+### Segurança e integridade
+- A fase 0 deixa de criar cópia local de grupo de Shared em Device Group onde a cópia não tem uso. Antes, essa cópia podia ir para Shared como `NOME_DG` e ficar como objeto órfão, sem referência, em vez de ser descartada. A cópia também é descartada quando nenhuma referência é atualizada para ela (todas as que a alcançam resolvem para outro objeto no contexto do DG). O valor efetivo das regras não muda: as decisões dos objetos do backup e as atualizações de referência em regras ficam iguais.
+
 ## [0.3.8] - 2026-12-08
 
 ### Skill

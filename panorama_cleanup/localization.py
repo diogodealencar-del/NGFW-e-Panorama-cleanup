@@ -10,8 +10,9 @@ contexto, com o mesmo valor. A partir daí o planejador trata a cópia como qual
 objeto local em conflito: ela vai para Shared como G_DG (regras do DG atualizadas) e
 o X local fica livre para ir para Shared como X_DG. O G de Shared não muda.
 
-Uma cópia só é mantida se o planejamento conseguir movê-la (RENAME_MOVE ou
-CONSOLIDATE); as demais são descartadas e o planejamento é refeito sem elas, até
+Uma cópia só é mantida se tiver uso no DG, se o planejamento conseguir movê-la
+(RENAME_MOVE ou CONSOLIDATE) e se ao menos uma referência for atualizada para ela;
+as demais são descartadas e o planejamento é refeito sem elas, até
 estabilizar. Assim o XML final nunca contém cópias locais criadas aqui.
 
 Toda a prova de equivalência continua no planejador (effective_model) sobre o XML com
@@ -111,6 +112,16 @@ def _local_copy_key(inv, object_type, name, dg):
     raise LocalizationError(f"Fase 0: cópia {dg}:{object_type}:{name} ausente do inventário")
 
 
+def _useful(an, plan, key) -> bool:
+    """A cópia só fica se o planejamento a move, se ela tem uso no DG e se ao menos uma
+    referência (de regra ou de objeto) passa a apontar para ela. Sem uso, ou quando todas
+    as referências que a alcançam resolvem para outro objeto no contexto, ela iria para
+    Shared como objeto órfão: não é criada."""
+    if plan.decisions[key].action not in KEPT_ACTIONS or an.usage[key].status == "UNUSED":
+        return False
+    return any(u["target"] == key for u in list(plan.rule_updates) + list(plan.object_updates))
+
+
 def plan_with_localization(original, max_rounds: int = 20) -> Localized:
     """Plano sobre o XML com as cópias locais úteis; determinístico."""
     from panorama_cleanup.planner import build_plan
@@ -120,8 +131,7 @@ def plan_with_localization(original, max_rounds: int = 20) -> Localized:
         an = run_analysis(tree)
         keys = frozenset(_local_copy_key(an.inventory, *p) for p in pairs)
         plan = build_plan(an, forced_rename=keys)
-        keep = [p for p in pairs
-                if plan.decisions[_local_copy_key(an.inventory, *p)].action in KEPT_ACTIONS]
+        keep = [p for p in pairs if _useful(an, plan, _local_copy_key(an.inventory, *p))]
         if keep == pairs:
             plan.localizations = [
                 {"key": _local_copy_key(an.inventory, *p), "object_type": p[0], "name": p[1],

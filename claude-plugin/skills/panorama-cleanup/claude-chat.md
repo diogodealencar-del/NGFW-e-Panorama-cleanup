@@ -1,4 +1,4 @@
-# Saneamento de objetos do Panorama (panorama-cleanup 0.3.8)
+# Saneamento de objetos do Panorama (panorama-cleanup 0.3.9)
 
 Conduz a ferramenta `panorama-cleanup`, que vem dentro desta skill, sobre um backup XML do Panorama anexado à conversa. O trabalho é feito etapa por etapa, com aprovação explícita entre etapas. Prioridade absoluta: o comportamento das políticas de cada firewall não pode mudar. O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois.
 
