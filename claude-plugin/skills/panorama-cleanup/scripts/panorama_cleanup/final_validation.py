@@ -76,6 +76,29 @@ def strip_exported_predefined(original, final) -> bool:
     return removed
 
 
+CANDIDATE_CHANGE_MARKS = ("admin", "dirtyId", "time")
+
+
+def strip_exported_change_marks(original, final) -> int:
+    """Remove do XML exportado as marcações de alteração não commitada do candidate.
+
+    A leitura do candidate por XML API (type=config&action=get) marca cada elemento alterado,
+    e a raiz <config>, com os atributos admin, dirtyId e time. Não são configuração: somem no
+    commit. Só são removidos se o original não tiver nenhum deles; senão nada é removido e a
+    comparação normal decide. Retorna o número de elementos dos quais foram removidos.
+    """
+    marks = CANDIDATE_CHANGE_MARKS
+    if any(a in el.attrib for el in original.getroot().iter() for a in marks):
+        return 0
+    count = 0
+    for el in final.getroot().iter():
+        found = [a for a in marks if a in el.attrib]
+        for a in found:
+            del el.attrib[a]
+        count += bool(found)
+    return count
+
+
 def validate_final(original, final, auth: Authorized, ignore_sections=()) -> Validation:
     """ignore_sections: seções fora da comparação (ex.: /config/readonly em XML exportado do
     Panorama, cujos IDs internos o próprio Panorama mantém; D23)."""

@@ -185,3 +185,27 @@ def test_name_lookups_accept_quotes_in_names():
     tree = etree.ElementTree(etree.fromstring(xml))
     check = _phase0_check(tree, tree, SimpleNamespace(pairs=[("address-group", grp, dg)]))
     assert not check.passed and repr([f"{dg}:{grp}"]) in check.detail
+
+
+def test_strip_exported_change_marks_only_when_absent_in_original():
+    """Candidate lido por action=get traz admin/dirtyId/time nos elementos alterados e na raiz."""
+    from panorama_cleanup.final_validation import strip_exported_change_marks
+
+    original = etree.ElementTree(etree.fromstring('<config version="11.1.0"><shared/></config>'))
+    marked = etree.ElementTree(etree.fromstring(
+        '<config version="11.1.0" admin="adm" dirtyId="9" time="2026/01/01 00:00:00">'
+        '<shared><address><entry name="A" admin="adm" dirtyId="9" time="t" other="x">'
+        '<ip-netmask admin="adm" dirtyId="9" time="t">192.0.2.1</ip-netmask></entry></address></shared>'
+        '</config>'))
+    assert strip_exported_change_marks(original, marked) == 3
+    root = marked.getroot()
+    assert dict(root.attrib) == {"version": "11.1.0"}
+    entry = root.find("shared/address/entry")
+    assert dict(entry.attrib) == {"name": "A", "other": "x"}
+    assert not root.find("shared/address/entry/ip-netmask").attrib
+    assert strip_exported_change_marks(original, marked) == 0
+
+    with_marks = etree.ElementTree(etree.fromstring('<config><shared admin="adm"/></config>'))
+    other = etree.ElementTree(etree.fromstring('<config><shared admin="x" dirtyId="1"/></config>'))
+    assert strip_exported_change_marks(with_marks, other) == 0
+    assert other.getroot().find("shared").get("dirtyId") == "1"

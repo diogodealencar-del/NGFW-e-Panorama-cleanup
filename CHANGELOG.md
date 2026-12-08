@@ -2,6 +2,11 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.10] - 2026-12-08
+
+### Validação
+- `validate --exported` e `compare --exported` ignoram os atributos `admin`, `dirtyId` e `time` que o Panorama acrescenta a cada elemento alterado, e à raiz `<config>`, no candidate ainda não commitado lido pela XML API (`type=config&action=get`). Antes, essas marcações eram lidas como alteração e o candidate era reprovado, embora o roteiro mande validá-lo antes do commit. As marcações só são ignoradas quando o original não tem nenhuma delas; a remoção é registrada no relatório. O problema apareceu no teste em laboratório Panorama 11.1.
+
 ## [0.3.9] - 2026-12-08
 
 ### Segurança e integridade

@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -164,3 +165,25 @@ def test_validate_refuses_other_xml(full_chain, tmp_path):
     other = project.reports_dir / "x.xml"
     other.write_bytes(open(final, "rb").read().replace(b"192.0.2.53", b"192.0.2.54"))
     assert run_validate(config, backup, other, plan, convert_run, cleanup_run) == EXIT_ERROR
+
+
+def test_validate_exported_approves_candidate_with_change_marks(full_chain, tmp_path):
+    """Candidate não commitado (action=get) traz admin/dirtyId/time; o --exported os ignora."""
+    from lxml import etree
+    project, backup, config, plan, convert_run, cleanup_run, final, newest = full_chain
+    tree = etree.parse(final)
+    root = tree.getroot()
+    for el in [root] + list(root.iter("entry", "member")):
+        el.set("admin", "adm"); el.set("dirtyId", "12"); el.set("time", "2026/01/01 00:00:00")
+    marked = tmp_path / "candidate.xml"
+    tree.write(str(marked), xml_declaration=True, encoding="utf-8")
+    assert main(["--config", config, "validate", "--exported", "--input", str(backup),
+                 "--modified", str(marked), "--plan", str(plan), "--convert-run", str(convert_run),
+                 "--cleanup-run", str(cleanup_run)]) == EXIT_OK
+    assert json.loads((newest() / "manifest.json").read_text(encoding="utf-8"))["result"] == "APROVADO"
+    time.sleep(1.1)  # run_id tem resolução de segundo
+    tampered = tmp_path / "candidate-alterado.xml"
+    tampered.write_bytes(marked.read_bytes().replace(b"192.0.2.53", b"192.0.2.54"))
+    assert main(["--config", config, "validate", "--exported", "--input", str(backup),
+                 "--modified", str(tampered), "--plan", str(plan), "--convert-run", str(convert_run),
+                 "--cleanup-run", str(cleanup_run)]) == EXIT_ERROR

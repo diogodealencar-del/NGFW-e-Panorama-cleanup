@@ -95,6 +95,11 @@ comportamento exato da 11.1.y.
 11. **zsh interativo**: sem `setopt interactivecomments`, um comentário com parênteses na mesma
     linha de um comando gera "number expected". Instruções para o operador não devem ter
     comentários na linha dos comandos.
+12. **O candidate não commitado lido por `action=get` marca cada elemento alterado**, e a raiz
+    `<config>`, com os atributos `admin`, `dirtyId` e `time` (teste de 08/12/2026, depois de aplicar
+    as fases 0 a 4). Na 0.3.9 o `validate --exported` lia essas marcações como alteração e
+    reprovava o candidate; sem elas, aprovava. A partir da 0.3.10 o `--exported` as ignora quando o
+    original não tem nenhuma. Depois do commit elas somem da running exportada.
 
 ## 5. O que este teste não cobriu
 
