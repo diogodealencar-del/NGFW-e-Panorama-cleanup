@@ -86,9 +86,11 @@ comportamento exato da 11.1.y.
 8. **A carga parcial seção a seção emite avisos "Discarding"**: ao carregar `shared` antes de
    `device-group`, a validação intermediária reclama de regras dos DGs que referenciam objetos ainda
    ausentes. Depois de carregar todas as seções, o estado final ficou idêntico ao backup.
-9. **A carga parcial gera UUIDs novos para todas as regras.** Por isso a linha de base do
-   laboratório é a running exportada depois da carga (não o backup de produção), e o plano é
-   recalculado sobre ela: a lista `operations` saiu idêntica à do plano aprovado.
+9. **A carga não usa os UUIDs do arquivo.** Regra que já existe na running (mesmo Device Group,
+   rulebase e nome) mantém o UUID da running; regra ausente da running recebe UUID novo (item 13).
+   Como o laboratório não tem as regras da produção, os UUIDs diferem dos do backup. Por isso a
+   linha de base do laboratório é a running exportada depois da carga, e o plano é recalculado
+   sobre ela: a lista `operations` saiu idêntica à do plano aprovado.
 10. **Laço de execução com `| grep` mascara falhas**: o código de saída passa a ser o do `grep`, e o
     laço seguiria para a fase seguinte depois de uma falha. Testar o código de saída do próprio
     `run-xmlapi.sh`.
@@ -100,12 +102,17 @@ comportamento exato da 11.1.y.
     as fases 0 a 4). Na 0.3.9 o `validate --exported` lia essas marcações como alteração e
     reprovava o candidate; sem elas, aprovava. A partir da 0.3.10 o `--exported` as ignora quando o
     original não tem nenhuma. Depois do commit elas somem da running exportada.
-13. **O rollback pela XML API regenera UUIDs de regra** (teste de 08/12/2026). A carga do snapshot
-    salvo antes do teste (`type=op`, `<load><config><from>…</from></config></load>`, sem opção de
-    UUID) seguida de commit restaurou a running idêntica à de antes, exceto o UUID de parte das
-    regras, que mudou. O R2 do modelo da Etapa 9 passou a indicar a interface web com **Retain Rule
-    UUIDs** e a conferência com `compare --exported`. As opções `retain-rule-uuid` do `load config`
-    constam no guia da CLI como introduzidas no 12.1.
+13. **UUIDs na carga e no rollback** (ensaios de 08/12/2026, 11.1.6-h7).
+    - No primeiro rollback, a carga do snapshot do laboratório pela XML API, sem opção de UUID,
+      restaurou tudo, exceto o UUID de parte das regras. Eram exatamente as regras que só existiam no laboratório:
+      a carga parcial do backup as tinha removido, e a carga do snapshot as recriou com UUID novo.
+      Todas as regras que existiam na running mantiveram o UUID.
+    - No ensaio do R2 em condições de produção (backup carregado, snapshot, fases 0 a 4, commit,
+      carga do snapshot pela XML API sem opção, commit), a running voltou idêntica byte a byte à de
+      antes da limpeza: nenhuma regra com `UUID DIFERENTE` e plano idêntico ao aprovado.
+    - `<load><config><retain-rule-uuid>yes</retain-rule-uuid><from>…</from></config></load>` foi
+      aceito e aplicou os UUIDs do arquivo (essas regras voltaram aos UUIDs originais), embora o guia da CLI
+      liste `retain-rule-uuid` como introduzido no 12.1.
 
 ## 5. O que este teste não cobriu
 
@@ -116,8 +123,7 @@ comportamento exato da 11.1.y.
   novos e órfãos removidos (o `validate --exported` ignora o `readonly`; conferir no Validate Changes
   e numa exportação após o commit no laboratório), forma do `from-xpath` com `[@name='…']` pela CLI e
   a opção Retain Rule UUIDs da carga pela interface web.
-- Rollback R2 pela interface web com Retain Rule UUIDs (o R2 só foi ensaiado pela XML API, sem
-  opção de UUID; ver item 13) e R3, que depende de push.
+- Rollback R2 pela interface web (ensaiado só pela XML API; ver item 13) e R3, que depende de push.
 - Arquivos `.cli` (CLI do Panorama 11.1 continua não validada; usar a XML API).
 - Comportamento exato do PAN-OS 11.1.y.
 - Ganho de desempenho com conexão HTTPS reutilizada ou `action=multi-config` (não implementados).

@@ -2,6 +2,12 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.12] - 2026-12-08
+
+### Documentação
+- Corrige a causa atribuída na 0.3.11 aos UUIDs regenerados no rollback. O ensaio em laboratório Panorama 11.1 mostrou que a carga de configuração mantém o UUID da running para toda regra de mesmo Device Group, rulebase e nome, ignora o UUID do arquivo e só dá UUID novo à regra ausente da running. Os UUIDs que mudaram no primeiro rollback eram de regras que só existiam no laboratório. Num ensaio do R2 em condições de produção, a carga do snapshot pela XML API sem opção de UUID devolveu a running idêntica byte a byte à de antes da limpeza.
+- O R2 volta a aceitar a carga pela XML API, mantém Retain Rule UUIDs na interface web e a conferência com `compare --exported`, e registra que `retain-rule-uuid` foi aceito pela XML API no 11.1.6-h7, embora o guia da CLI o liste como introduzido no 12.1. Corrigidos também o relatório de homologação, a arquitetura e os textos de risco gerados pela Etapa 7.
+
 ## [0.3.11] - 2026-12-08
 
 ### Documentação
