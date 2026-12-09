@@ -754,12 +754,14 @@ bloqueantes passaram, com o sha256 de cada `.tsv`). Se existir `REPROVADO.txt`, 
 não execute nada. O `run-xmlapi.sh` confere isso sozinho e recusa enviar um `.tsv` sem aprovação
 ou alterado depois da geração. Os `.cli` não têm essa trava: confira o `APROVADO` antes de colar.
 
-## Implantação em produção: importação do XML final (condicionada a ensaio no laboratório)
+## Implantação em produção: importação do XML final (ensaiada no laboratório, não em produção)
 
 O arquivo implantado é o XML final `{meta['final_name']}` (sha256 `{meta['final_sha']}`), gerado e
-provado pela ferramenta. **Caminho ainda não homologado:** a carga parcial do XML final nunca foi
-executada num Panorama. **Nenhuma implantação em produção antes do ensaio aprovado no laboratório**
-(UUIDs das regras, IDs do `readonly`, forma do `from-xpath`). A XML API é o único caminho homologado. Roteiro completo em `70-importacao-xml-final.md`; em resumo:
+provado pela ferramenta. **Caminho ensaiado no laboratório (Panorama 11.1), ainda não em produção:**
+a carga parcial dos contêineres, o `validate --exported` do candidate e da running exportada depois
+do commit (APROVADO, UUIDs idênticos) e o Validate Device Group Push passaram no ensaio. Não foram
+ensaiados a forma pela CLI nem o push real. Em produção valem a aprovação, o pré-check B0.2i e o
+bloqueio de configuração. A XML API continua sendo o caminho recomendado. Roteiro completo em `70-importacao-xml-final.md`; em resumo:
 
 1. `01-precheck.md` logo antes da janela, inclusive a pré-verificação estrita da importação
    (`compare --import-precheck` = IDÊNTICO).
@@ -942,10 +944,11 @@ type=commit&action=all&cmd=<commit-all><shared-policy><device-group><entry name=
 """
     load_partial = f"""# Implantação em produção: importação do XML final
 
-> **NÃO HOMOLOGADO EM EQUIPAMENTO. NÃO USE EM PRODUÇÃO ANTES DO ENSAIO APROVADO NO LABORATÓRIO.**
-> O ensaio precisa confirmar: UUIDs das regras mantidos, IDs do `readonly` atribuídos aos grupos novos
-> e órfãos removidos (D23), e a forma do `from-xpath` pela CLI. Depois do ensaio, todos os passos de
-> validação abaixo continuam obrigatórios.
+> **ENSAIADO NO LABORATÓRIO (PANORAMA 11.1), AINDA NÃO EM PRODUÇÃO.** No ensaio, a carga parcial dos
+> contêineres pela XML API manteve os UUIDs das regras, o `validate --exported` do candidate e da
+> running exportada deu APROVADO e o Validate Device Group Push respondeu "Configuration is valid".
+> Não foram ensaiados a forma pela CLI nem o push real. Em produção, todos os passos de validação
+> abaixo, o pré-check do item 1.2 e o bloqueio de configuração continuam obrigatórios.
 
 **Use este roteiro só se a pasta `cli/{meta['run_id']}` tiver o arquivo `APROVADO` e não tiver
 `REPROVADO.txt`.** Este documento é gravado antes das verificações finais da geração.
@@ -985,8 +988,9 @@ commit ou push: isso é feito pelo operador, depois das validações, conforme `
    `devices`**:
    `load config partial mode replace from-xpath <from> to-xpath <to> from {meta['final_name']}`
    (from-xpath começa em `shared` ou `devices`; to-xpath começa em `/config`).
-   A forma do `from-xpath` com `[@name='…']` pela CLI não foi ensaiada; se o Panorama recusar o
-   comando, pare (não edite o XML) e registre a mensagem.
+   No ensaio, a XML API aceitou o `from-xpath` relativo com `[@name='…']` (sem `/config`); a forma
+   pela CLI não foi ensaiada. Se o Panorama recusar o comando, pare (não edite o XML) e registre a
+   mensagem.
    No laboratório, a carga seção a seção emitiu avisos "Discarding" na validação intermediária
    (regras referindo objetos ainda não carregados); o estado final ficou correto depois de carregar
    todas as seções. Carregue a lista inteira antes de validar.
@@ -1020,8 +1024,9 @@ Contêineres alterados (from-xpath | to-xpath):
   `validate --exported` acusa UUID diferente antes do commit (item 3.3).
 - `readonly` não é tocado pela carga parcial. Ele guarda IDs internos por address-group: grupos novos
   ficam sem ID e os dos grupos excluídos ficam órfãos no XML final (D23). O `validate --exported`
-  ignora o `readonly`, então só o ensaio no laboratório (Validate Changes, commit e nova exportação)
-  mostra se o Panorama ajusta esses IDs sozinho.
+  ignora o `readonly`. No ensaio, depois do commit nenhum address-group ficou sem ID no `readonly`
+  (o Panorama atribuiu os IDs dos grupos novos sozinho) e o commit passou sem erro; confirme
+  em cada ambiente (Validate Changes, commit e nova exportação).
 - Alternativa que altera só o necessário, operação por operação: XML API (`run-xmlapi.sh`), ver
   `00-LEIA-ME.md`.
 """

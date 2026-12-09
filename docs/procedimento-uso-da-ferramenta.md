@@ -335,7 +335,7 @@ Estas decisões foram tomadas na primeira análise e valem como padrão. Mudar q
 | Transparência | Valor efetivo idêntico por firewall | Simulação no plano, validação nas Etapas 5, 6 e 8 |
 | Objetos que sobrepõem Shared usados por definições de Shared | Ficam no DG | Decisão KEEP_LOCAL com motivo |
 | Descrições em consolidação | Vale a descrição do objeto mantido em Shared; se só a cópia local tiver descrição, ela é copiada para o objeto de Shared (`SET_DESCRIPTION`, fase 1); a local que perde é listada | Coluna `notes` em `deleted-objects.csv` — aceitar ou recusar no plano |
-| Interface de implantação | Produção: importação do XML final, condicionada a ensaio aprovado no laboratório; até lá, nenhuma implantação em produção. XML API: único caminho homologado (laboratório) | `70-importacao-xml-final.md`; `run-xmlapi.sh`; CLI só com validação da versão |
+| Interface de implantação | Produção: XML API (recomendada) ou importação do XML final; as duas foram ensaiadas no laboratório e nenhuma em produção, que depende de aprovação, B0.2i e bloqueio de configuração | `70-importacao-xml-final.md`; `run-xmlapi.sh`; CLI só com validação da versão |
 | Commit e push | Nunca automáticos | Apenas documentados em `60-commit-e-push.md` |
 
 ---

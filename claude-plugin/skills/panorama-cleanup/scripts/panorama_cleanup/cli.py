@@ -925,7 +925,7 @@ def run_commands(input_path, plan_dir, convert_dir, cleanup_dir, settings) -> in
             hashes[gen.APPROVAL_FILE] = sha256_file(staged)
         write_manifest(ctx, settings, {
             "status": "ok" if passed else "error", "stage": "commands",
-            "cli_validated_for_version": meta["cli_validated"], "recommended_interface": "produção: importação do XML final (load config partial), condicionada a ensaio aprovado no laboratório; XML API: único caminho homologado", "plan_run": plan_run,
+            "cli_validated_for_version": meta["cli_validated"], "recommended_interface": "produção: XML API (recomendada, ensaiada no laboratório) ou importação do XML final (load config partial; ensaiada no laboratório, não em produção, com pré-check B0.2i e bloqueio de configuração)", "plan_run": plan_run,
             "convert_run": convert_run, "cleanup_run": cleanup_run, "commands_dir": str(out_dir),
             "operations": len(api_ops), "cli_missing": cli_missing,
             "import_containers": gen.import_containers(gen.changed_containers(api_ops)),
