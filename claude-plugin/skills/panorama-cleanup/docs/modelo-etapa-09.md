@@ -44,7 +44,7 @@ Device Groups e firewalls (ordenar do menor para o maior impacto; é a ordem do 
 ## 2. Interface de implantação
 
 **Produção: importação do XML final** (`70-importacao-xml-final.md`), sem acesso à API no Panorama
-de produção. **Condicionada a ensaio aprovado no laboratório:** até lá, nenhuma implantação em produção. O ensaio confirma UUIDs das regras, IDs do `readonly` (grupos novos e órfãos, D23) e a forma do `from-xpath`. O arquivo implantado é o XML final da Etapa 6, conferido pelo `.sha256` gravado ao lado
+de produção. **Ensaiada no laboratório (Panorama 11.1), não em produção:** no ensaio, os UUIDs das regras foram mantidos, o `validate --exported` do candidate e da running exportada deu APROVADO e o Validate Device Group Push respondeu válido; a forma do `from-xpath` pela CLI e o push real não foram ensaiados. Em produção continuam exigidos a aprovação, o B0.2i e o bloqueio de configuração. Ao ensaiar, valide o candidate contra a running do laboratório (não contra o backup de produção) e, no validate de push, mantenha o dispositivo no Device Group já commitado, com `vsys1`. O arquivo implantado é o XML final da Etapa 6, conferido pelo `.sha256` gravado ao lado
 dele, e só os contêineres alterados são carregados (`load config partial`). Riscos: a carga substitui
 os contêineres inteiros (alterações posteriores ao backup são perdidas; por isso o B0.2). Quanto aos
 UUIDs, no laboratório a carga manteve o UUID da running para toda regra de mesmo Device Group,

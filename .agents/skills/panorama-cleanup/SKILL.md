@@ -5,7 +5,7 @@ description: Usa a CLI instalada pelo clone (execute-a; nunca analise o XML manu
 
 <!-- Gerado por scripts/build_skill.py a partir de skill/. Não edite este arquivo: edite skill/ e rode o build. -->
 
-# Saneamento de objetos do Panorama (panorama-cleanup 0.3.12)
+# Saneamento de objetos do Panorama (panorama-cleanup 0.3.13)
 
 Conduz a ferramenta `panorama-cleanup` sobre um backup XML do Panorama, etapa por etapa, com aprovação explícita entre etapas. Prioridade absoluta: o comportamento das políticas de cada firewall não pode mudar. O valor efetivo de cada objeto, resolvido pela herança Shared > DG ancestral > DG, deve ser idêntico antes e depois.
 
@@ -113,7 +113,7 @@ O XML final fica em `$W/output/xml/<run apply-cleanup>/*.final.xml`. Os comandos
 - **External Dynamic Lists (EDL), Security Profiles e Security Profile Groups:** ficam onde estão. Não são movidos para Shared, renomeados, consolidados nem excluídos, mesmo sem uso (o plano os mantém como KEEP ou KEEP_LOCAL). Não diga ao usuário que serão centralizados.
 - **Objetos de DG que sobrepõem Shared e são usados por definições de Shared:** ficam no DG (KEEP_LOCAL).
 - **Descrições em consolidação:** vale a do objeto mantido em Shared; se só a cópia local tiver, ela é copiada para Shared (`SET_DESCRIPTION`); as que perdem são listadas para aceite.
-- **Implantação:** em produção, importação do XML final (`load config partial` só dos contêineres alterados, roteiro `70-importacao-xml-final.md`), **condicionada a ensaio aprovado no laboratório** (UUIDs das regras, IDs do `readonly`, forma do `from-xpath`). **Até o ensaio, nenhuma implantação em produção.** A XML API (`run-xmlapi.sh`) é o único caminho já homologado e é a usada no laboratório. A CLI só entra se a sintaxe estiver confirmada para a versão.
+- **Implantação:** em produção, importação do XML final (`load config partial` só dos contêineres alterados, roteiro `70-importacao-xml-final.md`), **ensaiada no laboratório (Panorama 11.1), ainda não em produção:** a forma do `from-xpath` pela CLI e o push real não foram ensaiados, e em produção valem a aprovação, o pré-check B0.2i e o bloqueio de configuração. A XML API (`run-xmlapi.sh`) continua sendo o caminho recomendado e também foi ensaiada no laboratório. A CLI só entra se a sintaxe estiver confirmada para a versão.
 - **Produção:** janela aprovada, commit só no Panorama, push por DG do menor para o maior impacto, testes de política (`80-testes-de-politica.cli`) após cada push.
 
 ## Cuidados

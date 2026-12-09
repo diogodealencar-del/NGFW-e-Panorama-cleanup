@@ -56,7 +56,7 @@ arquivos são gerados e o resultado é descartado; e duas comparações salvas n
 sobrescrevem uma à outra, valendo a última.
 
 **Implantação:** siga o roteiro gerado (`00-LEIA-ME.md` e `70-importacao-xml-final.md`). A
-importação do XML final em produção é condicionada a ensaio aprovado no laboratório; a ferramenta
+importação do XML final foi ensaiada no laboratório e ainda não em produção; a ferramenta
 nunca faz commit nem push.
 
 ## Linha de comando

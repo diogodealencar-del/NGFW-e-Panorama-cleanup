@@ -118,11 +118,13 @@ comportamento exato da 11.1.y.
 
 - Push para firewalls e testes de política antes e depois (`80-testes-de-politica.cli`).
 - Implantação pela importação do XML final (`load config partial` dos contêineres alterados a partir
-  do XML final, no mesmo Panorama): caminho principal desde 30/11/2026, ainda não ensaiado. Pontos a
-  observar no ensaio: UUIDs mantidos (`validate --exported`), IDs do `readonly` atribuídos aos grupos
-  novos e órfãos removidos (o `validate --exported` ignora o `readonly`; conferir no Validate Changes
-  e numa exportação após o commit no laboratório), forma do `from-xpath` com `[@name='…']` pela CLI e
-  a opção Retain Rule UUIDs da carga pela interface web.
+  do XML final, no mesmo Panorama): ensaiada no laboratório em 09/12/2026 (carga parcial pela XML API
+  com `from-xpath` relativo e `[@name='…']`; UUIDs mantidos; `validate --exported` do candidate e da
+  running exportada APROVADO, usando como base a running do laboratório e não o backup de produção;
+  nenhum address-group ficou sem ID no `readonly` depois do commit; Validate Device Group Push válido
+  com o dispositivo no Device Group já commitado). Não ensaiados: a forma do `from-xpath` pela CLI, a
+  opção Retain Rule UUIDs da carga pela interface web na importação e o push real. Produção segue
+  dependendo de aprovação, B0.2i e bloqueio de configuração.
 - Rollback R2 pela interface web (ensaiado só pela XML API; ver item 13) e R3, que depende de push.
 - Arquivos `.cli` (CLI do Panorama 11.1 continua não validada; usar a XML API).
 - Comportamento exato do PAN-OS 11.1.y.

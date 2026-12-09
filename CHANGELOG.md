@@ -2,6 +2,13 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.13] - 2026-12-09
+
+### Documentação
+- A importação do XML final (`load config partial` dos contêineres alterados) foi ensaiada num Panorama de laboratório 11.1. O ensaio carregou o backup, importou o XML final e carregou os contêineres do roteiro `70-importacao-xml-final.md` pela XML API, com `from-xpath` relativo e `[@name='…']` aceito. A carga manteve os UUIDs das regras. O `validate --exported` do candidate e da running exportada depois do commit deu APROVADO, com 0 diferenças de valor efetivo. Depois do commit, nenhum address-group ficou sem ID no `readonly`. O Validate Device Group Push respondeu válido. O roteiro gerado, o manifesto do plano (`recommended_interface`), a skill, a Etapa 9 modelo, a arquitetura e a homologação deixam de dizer que o caminho nunca foi executado e passam a dizer o que o ensaio cobriu.
+- Continuam não ensaiados e registrados como tal: a forma do `from-xpath` pela CLI, o push real, o rollback depois do push (R3) e a execução em produção, que segue dependendo de aprovação, do pré-check B0.2i e do bloqueio de configuração. A XML API continua sendo o caminho recomendado.
+- O modelo da Etapa 9 registra duas armadilhas do ensaio: validar o candidate contra a running do laboratório (e não contra o backup de produção, que reprova só por `mgt-config`, `deviceconfig` e UUIDs do laboratório), e manter o dispositivo no Device Group já commitado, com `vsys1`, para o Validate Device Group Push.
+
 ## [0.3.12] - 2026-12-08
 
 ### Documentação
