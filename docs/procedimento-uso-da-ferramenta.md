@@ -209,6 +209,7 @@ python -m panorama_cleanup apply --stage cleanup --keep-type tag \
 - **Relatórios:**
   - `unused-review.csv`: todos os candidatos, com a prova de cada um;
   - `deleted-objects.csv` e `kept-unused-objects.csv`;
+  - `residual-unused-objects.csv`: objetos que ficaram classificados UNUSED no XML final. Vazio na maioria dos casos. A coluna `etapa6` aplica a eles a mesma revisão da Etapa 6 e diz se ela confirmaria a exclusão ou por que os manteria (por exemplo, nome em texto de template). Não é previsão exata de uma nova execução, que refaz o plano. O console e o manifesto (`residual_unused` e `residual_deletable`) avisam quando há linhas;
   - `integrity-checks.csv`: todas as verificações **OK**.
 
 ### Etapa 7 — Comandos para o Panorama

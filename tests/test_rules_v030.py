@@ -330,11 +330,13 @@ def test_phase0_discards_used_copy_without_redirected_reference(write):
 
 
 def test_phase0_copy_referenced_only_by_object_deleted_as_unused_is_kept(write):
-    # Limitação conhecida: a cópia de G no DG-A conta como usada (H, do DG pai, é usado no
-    # DG-B), e a única referência atualizada para ela vem de U, grupo sem uso do DG-A. A
-    # cópia é mantida: sem ela, U mudaria de valor na fase 3 e X e U ficariam no DG.
-    # X vai para Shared e U sai na fase 4, mas G_DG-A fica sem referência em Shared depois
-    # da Etapa 6. Excluir G_DG-A na fase 4 junto com U é melhoria pendente.
+    # Limitação conhecida (issue #17): a cópia de G no DG-A conta como usada (H, do DG pai,
+    # é usado no DG-B), e a única referência atualizada para ela vem de U, grupo sem uso do
+    # DG-A. A cópia é mantida: sem ela, U mudaria de valor na fase 3. G_DG-A fica sem
+    # referência em Shared depois da Etapa 6. A exclusão em cascata também não a resolve:
+    # se a cópia ficasse no DG-A para sair na fase 4, a análise de uso (que não separa o
+    # contexto de cada DG) a veria alcançada por H e a Etapa 6 a manteria; por isso a
+    # cascata é desfeita para ela e fica registrada em cascade_blocked.
     path = write(panorama({
         "DG-P": '<address-group><entry name="H"><static><member>G</member></static></entry>'
                 "</address-group>",
@@ -350,6 +352,62 @@ def test_phase0_copy_referenced_only_by_object_deleted_as_unused_is_kept(write):
     assert (_decision(lp, "DG-A", "X").action, _decision(lp, "DG-A", "X").new_name) == (RENAME_MOVE, "X_DG-A")
     assert _decision(lp, "DG-A", "U").action == "DELETE_UNUSED"
     assert (_decision(lp, "DG-A", "G").action, _decision(lp, "DG-A", "G").new_name) == (RENAME_MOVE, "G_DG-A")
+    assert ("DG-A", "address-group", "G") in lp.plan.cascade_blocked
     assert all(v[3] == 0 for v in lp.plan.verification)
     result, _ = _apply(original, lp)
     assert compare_rules(original, result.tree).ok
+
+
+def test_cascade_unused_converges_in_one_run(write, tmp_path):
+    # Padrão real (0.3.13): a cópia GRP do DG-A seria consolidada no GRP de Shared, o que
+    # cancelou a exclusão por não uso do GRP de Shared. Depois o membro M do DG-A foi
+    # renomeado (M_DG-A), a cópia deixou de poder ser consolidada e foi para Shared como
+    # GRP_DG-A, mas o cancelamento ficou: o GRP de Shared sobrava sem uso, e só uma segunda
+    # execução da cadeia o excluía. Agora sai no mesmo plano.
+    from panorama_cleanup.planner import CASCADE_REASON
+    path = write(panorama({
+        "DG-A": "<address>" + addr("M", "192.0.2.1") + "</address>"
+                '<address-group><entry name="GRP"><static><member>M</member></static></entry>'
+                "</address-group>" + rule("RA", "GRP"),
+    }, shared="<address>" + addr("M", "198.51.100.9") + "</address>"
+              '<address-group><entry name="GRP"><static><member>M</member></static></entry></address-group>'))
+    original, lp = _plan(path)
+    assert lp.plan.cascade_rounds == 2
+    d = _decision(lp, "shared", "GRP", "address-group")
+    assert (d.action, d.reason) == ("DELETE_UNUSED", CASCADE_REASON)
+    assert _decision(lp, "shared", "M", "address").action == "DELETE_UNUSED"
+    assert all(v[3] == 0 for v in lp.plan.verification)
+    result, _ = _apply(original, lp, phases=(0, 1, 2, 3, 4))
+    assert compare_rules(original, result.tree).ok
+    assert sorted(result.tree.xpath("/config/shared/*/entry/@name")) == ["GRP_DG-A", "M_DG-A"]
+    # Segunda execução sobre o resultado: nada mais a excluir.
+    final = tmp_path / "final.xml"
+    final.write_bytes(etree.tostring(result.tree))
+    _, lp2 = _plan(final)
+    assert not [d for d in lp2.plan.decisions.values() if d.action == "DELETE_UNUSED"]
+    assert lp2.plan.cascade_rounds == 1
+
+
+def test_cascade_blocked_copy_is_reported_as_residual(write):
+    # Caso que a cascata não resolve numa execução: R do DG-B (valor diferente do R de
+    # Shared) só é referenciado por U, grupo sem uso do DG-B. O plano leva R para Shared
+    # como R_DG-B e U sai na fase 4: R_DG-B fica órfão. Excluir R no lugar não é aceito,
+    # porque a análise de uso (sem contexto por DG) o vê alcançado pelo grupo S de Shared,
+    # usado no DG-C. A cascata é desfeita (cascade_blocked) e a Etapa 6 relata o resíduo.
+    from panorama_cleanup.analysis import run_analysis
+    from panorama_cleanup.cleanup import residual_unused
+    path = write(panorama({
+        "DG-B": "<address>" + addr("R", "192.0.2.7") + "</address>"
+                '<address-group><entry name="U"><static><member>R</member></static></entry>'
+                "</address-group>",
+        "DG-C": rule("RC", "S"),
+    }, shared="<address>" + addr("R", "198.51.100.7") + "</address>"
+              '<address-group><entry name="S"><static><member>R</member></static></entry></address-group>'))
+    original, lp = _plan(path)
+    assert ("DG-B", "address", "R") in lp.plan.cascade_blocked
+    assert all(v[3] == 0 for v in lp.plan.verification)
+    result, _ = _apply(original, lp, phases=(0, 1, 2, 3, 4))
+    assert compare_rules(original, result.tree).ok
+    residual = residual_unused(result.tree, run_analysis(result.tree))
+    assert [(r["scope"], r["name"], r["etapa6"]) for r in residual] == [
+        ("shared", "R_DG-B", "excluiria")]

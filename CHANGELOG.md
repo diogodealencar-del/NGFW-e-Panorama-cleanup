@@ -2,6 +2,26 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.15] - 2026-12-10
+
+### Corrigido
+- A limpeza passa a convergir numa execução da cadeia na maioria dos casos. Antes, objetos que só ficavam sem uso depois da consolidação (as referências que os alcançavam passavam para outro objeto de mesmo valor, ou saíam com objetos excluídos) permaneciam no XML final, e só uma segunda execução os excluía, sem nenhum aviso. Agora o plano simula as fases 1-3, refaz a análise de uso sobre o resultado e inclui essas exclusões (motivo "sem uso depois da consolidação"), com a mesma prova de transparência. Num backup real, uma execução passou a produzir o mesmo conjunto de objetos e valores que duas execuções produziam antes, exceto os casos descritos em Limitações conhecidas.
+- Cópia local sem uso, idêntica a um objeto que vai para Shared com o mesmo nome (MOVE), é consolidada nele quando a reanálise a veria alcançada. Antes, a Etapa 6 a mantinha e só a execução seguinte a consolidava.
+
+### Adicionado
+- Etapa 6: `residual-unused-objects.csv` e `residual_unused` no manifesto, com os objetos que ficaram classificados UNUSED no XML final. A coluna `etapa6` aplica a eles a mesma revisão da Etapa 6 e diz se ela confirmaria a exclusão ou por que os manteria; `residual_deletable` conta os confirmados. Não é previsão exata de uma nova execução, que refaz o plano. O console avisa quando há linhas. É informativo e não reprova.
+- Resumo do plano: `cascade_rounds`, `cascade_unused` e `cascade_blocked`.
+
+### Alterado
+- Etapa 6 e Etapa 8 (`validate`): a exclusão de um objeto que não era UNUSED no original só é aceita se o plano a marcou como sem uso em cascata e a reanálise do XML convertido o confirmou UNUSED. A consolidação cujo alvo saiu em cascata só é aceita se o alvo existia no original, foi planejado como exclusão em cascata, não era UNKNOWN e tinha o mesmo valor da cópia. Objeto UNKNOWN no original nunca é aceito como exclusão em cascata, nos dois validadores. Qualquer outro caso continua reprovando.
+- `apply` e `validate` passam a exigir que as decisões do `plan.json` (ação, nome novo, alvo e motivo) sejam idênticas às recalculadas sobre o backup, como já exigiam das operações. Antes, um `plan.json` editado junto com o manifesto podia trocar o motivo ou o alvo de uma decisão sem mudar as operações.
+- `apply` e `validate` passam a exigir que o `reference-updates.csv` do plano seja idêntico ao recalculado; as linhas das cópias criadas em Shared eram usadas na conversão e no `validate` só com a conferência do hash do manifesto.
+- `validate` refaz a revisão da Etapa 6 sobre o XML convertido e reprova se as exclusões do `deleted-objects.csv` da Etapa 6 não forem exatamente as que ela confirma (texto fora das áreas analisadas, referência de objeto que fica, UNUSED na reanálise).
+- O plano muda para backups com esse padrão: mais exclusões por não uso e algumas cópias que antes iam para Shared com o sufixo do DG passam a sair direto do DG. Ensaios de importação feitos com XML gerado pela 0.3.14 ou anterior não valem para o XML desta versão.
+
+### Limitações conhecidas
+- Quando o objeto, ficando no lugar para sair na fase 4, seria visto como alcançado pela análise de uso (que não separa o contexto de cada Device Group), a cascata é desfeita para ele (`cascade_blocked`) e a cópia que ele gera em Shared pode ficar sem uso. Esses casos aparecem em `residual-unused-objects.csv`. A issue #17 é um deles e continua aberta.
+
 ## [0.3.14] - 2026-12-09
 
 ### Documentação

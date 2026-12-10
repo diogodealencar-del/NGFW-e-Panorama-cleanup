@@ -16,6 +16,7 @@ from panorama_cleanup.effective_model import (
     State, compare, objects_from_inventory, rule_refs_from_graph,
 )
 from panorama_cleanup.inventory import KNOWN_TYPES, quote
+from panorama_cleanup.planner import CASCADE_REASON
 from panorama_cleanup.policy_comparator import (
     DIFFERENT, canonical, compare_policies, rule_field_changes, rulebases,
 )
@@ -235,6 +236,7 @@ def _objects(original, final, an_o, an_f, auth, v):
     from panorama_cleanup.shared_converter import replace_reference
 
     final_by_xpath = {r.xpath: i for i, r in enumerate(an_f.inventory.records)}
+    original_by_xpath = {r.xpath: i for i, r in enumerate(an_o.inventory.records)}
     accounted, problems = set(), []
     local_by_xpath = {}
     for xpath, field_path, old, new in auth.local_renames:
@@ -266,6 +268,24 @@ def _objects(original, final, an_o, an_f, auth, v):
             target = _target_xpath(d, auth)
             if rec.xpath in final_by_xpath:
                 status, detail = "ERRO", "cópia consolidada ainda presente"
+            elif target not in final_by_xpath and target in auth.deleted_unused:
+                # O objeto que a substitui ficou sem uso depois da consolidação e saiu na
+                # Etapa 6 (exclusão confirmada UNUSED no XML convertido). Só vale se ele
+                # existia no original, foi planejado como exclusão em cascata e tinha o
+                # mesmo valor da cópia.
+                k = original_by_xpath.get(target)
+                td = auth.decisions.get(target) or {}
+                if k is None:
+                    status, detail = "ERRO", f"objeto que a substitui não existia no original: {target}"
+                elif td.get("action") != "DELETE_UNUSED" or td.get("reason") != CASCADE_REASON:
+                    status, detail = "ERRO", (f"objeto que a substitui não existe e não foi planejado "
+                                              f"como exclusão em cascata: {target}")
+                elif an_o.usage[k].status == "UNKNOWN":
+                    status, detail = "ERRO", f"objeto que a substitui era UNKNOWN no original: {target}"
+                elif an_o.inventory.records[k].value_sha256 != rec.value_sha256:
+                    status, detail = "ERRO", f"objeto que a substitui tinha outro valor: {target}"
+                else:
+                    detail = f"substituído por {target}, depois excluído sem uso (Etapa 6)"
             elif target not in final_by_xpath:
                 status, detail = "ERRO", f"objeto que a substitui não existe: {target}"
             else:
@@ -273,6 +293,12 @@ def _objects(original, final, an_o, an_f, auth, v):
         elif action == "DELETE_UNUSED" and rec.xpath in auth.deleted_unused:
             if rec.xpath in final_by_xpath:
                 status, detail = "ERRO", "exclusão não aplicada"
+            elif an_o.usage[i].status == "UNKNOWN":
+                status, detail = "ERRO", "excluído, mas era UNKNOWN no original"
+            elif an_o.usage[i].status != "UNUSED" and d.get("reason") == CASCADE_REASON:
+                # Excluído só pela Etapa 6, que exige UNUSED na reanálise do XML convertido.
+                detail = (f"excluído (sem uso depois da consolidação; era "
+                          f"{an_o.usage[i].status} no original)")
             elif an_o.usage[i].status != "UNUSED":
                 status, detail = "ERRO", f"excluído, mas era {an_o.usage[i].status} no original"
             else:

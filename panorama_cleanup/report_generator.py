@@ -676,7 +676,7 @@ def renamed_rows(an, plan) -> list:
 
 def plan_summary(an, plan) -> dict:
     from collections import Counter
-    from panorama_cleanup.planner import KEEP_LOCAL, PENDING
+    from panorama_cleanup.planner import CASCADE_REASON, KEEP_LOCAL, PENDING
 
     actions = Counter(d.action for d in plan.decisions.values())
     dg = [i for i, r in enumerate(an.inventory.records) if r.scope != "shared"]
@@ -698,6 +698,9 @@ def plan_summary(an, plan) -> dict:
         "iterations": plan.iterations,
         "verification_checks": sum(v[2] for v in plan.verification),
         "verification_differences": sum(v[3] for v in plan.verification),
+        "cascade_rounds": getattr(plan, "cascade_rounds", 1),
+        "cascade_unused": sum(1 for d in plan.decisions.values() if d.reason == CASCADE_REASON),
+        "cascade_blocked": len(getattr(plan, "cascade_blocked", ())),
     }
 
 
