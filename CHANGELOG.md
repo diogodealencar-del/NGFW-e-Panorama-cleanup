@@ -2,6 +2,13 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/) enquanto o projeto estiver em 0.x: mudanças que alterem o plano ou a validação contam como mudança de versão menor.
 
+## [0.3.14] - 2026-12-09
+
+### Documentação
+- A carga dos contêineres pela CLI (`load config partial`) foi ensaiada num Panorama de laboratório 11.1, com o mesmo resultado da XML API: `validate --exported` do candidate e da running exportada APROVADO, UUIDs das regras mantidos, sem diferença de valor efetivo.
+- O roteiro gerado `70-importacao-xml-final.md` e o resumo do `00-LEIA-ME.md` avisam que a CLI pergunta `Do you want to continue? (y or n)` a cada carga e recomenda commit antes e depois: responder `y` em cada uma e não fazer commit entre as cargas, só depois das validações.
+- Continuam não ensaiados: a importação do arquivo pela interface web, o push real, o rollback depois do push (R3) e a produção.
+
 ## [0.3.13] - 2026-12-09
 
 ### Documentação

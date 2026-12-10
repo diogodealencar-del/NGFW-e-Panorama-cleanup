@@ -301,6 +301,7 @@ def test_import_doc_is_main_path_with_integrity_check():
     assert "70-alternativa-load-config-partial.md" not in docs
     doc = docs["70-importacao-xml-final.md"]
     assert "shasum -a 256 -c b.final.xml.sha256" in doc and "validate --exported" in doc
+    assert "(y or n)" in doc and "não** faça commit entre as cargas" in doc
     assert doc.index("`shared/address`") < doc.index("device-group/entry[@name='DG-RJ']/address`")
     readme = docs["00-LEIA-ME.md"]
     assert readme.index("importação do XML final (ensaiada no laboratório, não em produção)") < readme.index(
