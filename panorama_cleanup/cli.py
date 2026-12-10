@@ -409,7 +409,8 @@ def load_approved_plan(plan_dir: Path, ctx, lp) -> tuple:
     import csv
     import json
 
-    from panorama_cleanup.report_generator import operation_rows
+    from panorama_cleanup.report_generator import (
+        operation_rows, plan_object_rows, reference_update_rows)
 
     manifest_path = Path(plan_dir) / "manifest.json"
     try:
@@ -429,8 +430,19 @@ def load_approved_plan(plan_dir: Path, ctx, lp) -> tuple:
     operations = plan_json["operations"]
     if operation_rows(lp.analysis, lp.plan) != operations:
         raise AnalysisError("O plano recalculado sobre este XML difere do plano aprovado")
+    # As decisões (ação, nome novo, alvo e motivo) também são lidas do plan.json pelas etapas
+    # seguintes; o manifest não é assinado, então elas têm de ser as recalculadas agora.
+    if plan_object_rows(lp.analysis, lp.plan) != plan_json.get("decisions"):
+        raise AnalysisError("As decisões do plano aprovado diferem das recalculadas sobre este XML")
     with open(manifest_path.parent / "reference-updates.csv", encoding="utf-8", newline="") as fh:
-        copies = [r for r in csv.DictReader(fh) if r["applies_to"] == "cópia criada em Shared"]
+        ref_rows = list(csv.DictReader(fh))
+    # As atualizações de referência das cópias são aplicadas pela conversão e conferidas
+    # pelo validate a partir deste CSV: também têm de ser as recalculadas agora.
+    expected = [{k: str(v) for k, v in r.items()} for r in reference_update_rows(lp.analysis, lp.plan)]
+    if ref_rows != expected:
+        raise AnalysisError("As atualizações de referência do plano aprovado diferem das "
+                            "recalculadas sobre este XML")
+    copies = [r for r in ref_rows if r["applies_to"] == "cópia criada em Shared"]
     return manifest["run_id"], operations, copies
 
 
@@ -565,10 +577,25 @@ def load_convert_run(run_dir: Path, ctx, plan_run: str) -> tuple:
     return manifest["run_id"], xml, manifest["output_xml"]["sha256"], renames
 
 
+def review_converted(base, converted, an_converted, operations, copies, keep_types) -> list:
+    """Revisão da Etapa 6 sobre o XML convertido (usada pela Etapa 6 e refeita pelo validate).
+
+    Valor de referência de cada candidato: o do estado esperado após as fases 1-3 do plano
+    aprovado (original + plano), e não o do original. Assim, uma atualização de membro feita na
+    fase 2 (ex.: grupo sem uso cujo membro foi renomeado) não é confundida com alteração;
+    qualquer mudança fora do plano continua mantendo o objeto."""
+    from panorama_cleanup.cleanup import review_candidates
+    from panorama_cleanup.inventory import build_inventory
+    from panorama_cleanup.shared_converter import apply_plan
+    expected = apply_plan(base, operations, copies, phases=(1, 2, 3)).tree
+    planned_values = {r.xpath: r.value for r in build_inventory(expected).records}
+    return review_candidates(converted, an_converted, operations, planned_values, keep_types)
+
+
 def run_cleanup(input_path: Path, plan_dir: Path, from_run: Path, settings: Settings,
                 keep_types: tuple = ()) -> int:
     """APPLY cleanup: fase 4 do plano (não utilizados) sobre o XML convertido."""
-    from panorama_cleanup.cleanup import deletion_operations, review_candidates
+    from panorama_cleanup.cleanup import deletion_operations
     from panorama_cleanup.report_generator import write_cleanup_reports
     from panorama_cleanup.safety import ensure_writable_target
     from panorama_cleanup.shared_converter import apply_plan, serialize
@@ -589,16 +616,8 @@ def run_cleanup(input_path: Path, plan_dir: Path, from_run: Path, settings: Sett
 
         converted = parse_backup(converted_path)
         an_converted = run_analysis(converted)
-        # Valor de referência de cada candidato: o do estado esperado após as fases 1-3
-        # do plano aprovado (original + plano), e não o do original. Assim, uma
-        # atualização de membro feita na fase 2 (ex.: grupo sem uso cujo membro foi
-        # renomeado) não é confundida com alteração; qualquer mudança fora do plano
-        # continua mantendo o objeto.
-        from panorama_cleanup.inventory import build_inventory
-        expected = apply_plan(base, operations, copies, phases=(1, 2, 3)).tree
-        planned_values = {r.xpath: r.value for r in build_inventory(expected).records}
-        candidates = review_candidates(converted, an_converted, operations, planned_values,
-                                       keep_types)
+        candidates = review_converted(base, converted, an_converted, operations, copies,
+                                      keep_types)
         if keep_types:
             log.info("Tipos mantidos por decisão do usuário: %s", ", ".join(keep_types))
         confirmed = deletion_operations(candidates)
@@ -616,7 +635,12 @@ def run_cleanup(input_path: Path, plan_dir: Path, from_run: Path, settings: Sett
 
         final = parse_backup(xml_path)
         checks, policy_rows, _ = validate_transformation(converted, final, result, confirmed, phases=(4,))
-        checks += validate_end_to_end(base, final, rule_renames, result.deleted_xpaths)
+        from panorama_cleanup.planner import CASCADE_REASON
+        cascade_planned = {lp.analysis.inventory.records[k].xpath
+                           for k, d in lp.plan.decisions.items() if d.reason == CASCADE_REASON}
+        cascade_ok = frozenset(c.xpath for c in candidates
+                               if c.delete and c.usage == "UNUSED" and c.xpath in cascade_planned)
+        checks += validate_end_to_end(base, final, rule_renames, result.deleted_xpaths, cascade_ok)
         checks.append(_rule_equivalence_check(original, final))
         verify_unchanged(ctx.input_path, ctx.input_sha256)
         verify_unchanged(converted_path, converted_sha)
@@ -625,6 +649,19 @@ def run_cleanup(input_path: Path, plan_dir: Path, from_run: Path, settings: Sett
                                                   c.name, c.detail)
         reports = write_cleanup_reports(an_converted, candidates, result, checks, policy_rows, ctx,
                                         settings, plan_run, convert_run, xml_path, xml_sha)
+        from panorama_cleanup.cleanup import residual_unused
+        from panorama_cleanup.report_generator import _write_csv
+        residual = residual_unused(final, run_analysis(final), keep_types)
+        residual_deletable = sum(1 for r in residual if r["etapa6"] == "excluiria")
+        reports.append(_write_csv(
+            ensure_writable_target(settings.reports_dir / ctx.run_id / "residual-unused-objects.csv",
+                                   settings, ctx.input_path),
+            ("scope", "object_type", "name", "value", "etapa6", "xpath"), residual))
+        if residual:
+            log.warning("%d objeto(s) ficaram classificados UNUSED no XML final "
+                        "(residual-unused-objects.csv); a revisão da Etapa 6 aplicada ao XML final "
+                        "confirma a exclusão de %d e manteria os demais (coluna etapa6). Uma nova "
+                        "execução refaz o plano e pode diferir", len(residual), residual_deletable)
         verify_unchanged(ctx.input_path, ctx.input_sha256)
     except PanoramaCleanupError as exc:
         log.error("%s", exc)
@@ -652,6 +689,8 @@ def run_cleanup(input_path: Path, plan_dir: Path, from_run: Path, settings: Sett
                        "sha256_file": str(sha_file) if sha_file else None}, "phases_applied": [4],
         "candidates": len(candidates), "deleted": len(confirmed), "keep_types": list(keep_types),
         "kept": len(candidates) - len(confirmed),
+        "residual_unused": len(residual),
+        "residual_deletable": residual_deletable,
         "checks_passed": sum(c.passed for c in checks), "checks_total": len(checks),
         "input_unchanged": True, "log": str(log_file), "outputs": report_hashes(reports),
     })
@@ -970,8 +1009,8 @@ def run_validate(input_path, modified_path, plan_dir, convert_dir, cleanup_dir, 
     try:
         original = parse_backup(ctx.input_path)
         lp = plan_with_localization(original)
-        plan_run, _, _ = load_approved_plan(plan_dir, ctx, lp)
-        convert_run, _, _, rule_renames = load_convert_run(convert_dir, ctx, plan_run)
+        plan_run, operations, plan_copies = load_approved_plan(plan_dir, ctx, lp)
+        convert_run, converted_path, _, rule_renames = load_convert_run(convert_dir, ctx, plan_run)
         cleanup_run, final_path, final_sha, deleted = load_cleanup_run(
             cleanup_dir, ctx, plan_run, convert_run)
         modified_sha = _existing_sha256(modified_path)
@@ -1005,6 +1044,19 @@ def run_validate(input_path, modified_path, plan_dir, convert_dir, cleanup_dir, 
         # IP, porta e application é feita contra o ORIGINAL verdadeiro.
         v = validate_final(lp.tree, final, auth,
                            ignore_sections=("/config/readonly",) if exported else ())
+        # A lista de exclusões da Etapa 6 (deleted-objects.csv) não é confiada ao arquivo: a
+        # revisão da Etapa 6 é refeita sobre o XML convertido (hash conferido) e as exclusões
+        # têm de ser exatamente as que ela confirma (texto fora das áreas analisadas,
+        # referência de objeto que fica, UNUSED na reanálise).
+        converted = parse_backup(converted_path)
+        redone = review_converted(lp.tree, converted, run_analysis(converted), operations, plan_copies,
+                                  tuple(cleanup_manifest.get("keep_types", ())))
+        confirmed = {c.xpath for c in redone if c.delete}
+        listed = {d["xpath"] for d in deleted}
+        v.add("objetos", "exclusões da Etapa 6 idênticas às confirmadas pela revisão refeita sobre "
+              "o XML convertido", listed == confirmed,
+              f"{len(listed)} listadas; não confirmadas: {sorted(listed - confirmed)[:5]}; "
+              f"confirmadas e não listadas: {sorted(confirmed - listed)[:5]}")
         if predefined_removed:
             v.add("estrutura", "/config/predefined do XML exportado ignorada (conteúdo embutido do "
                   "Panorama, ausente no original)", True, "leitura por type=config&action=get")
@@ -1029,11 +1081,19 @@ def run_validate(input_path, modified_path, plan_dir, convert_dir, cleanup_dir, 
                                        "error": str(exc), "log": str(log_file)})
         return EXIT_ERROR
 
+    # Informativo (não altera o resultado): objetos que a Etapa 6 relatou sem uso no XML final.
+    residual = cleanup_manifest.get("residual_unused", 0)
+    residual_deletable = cleanup_manifest.get("residual_deletable", 0)
     write_manifest(ctx, settings, {
         "status": "ok", "result": v.result, **meta, "summary": v.summary,
         "checks_passed": sum(ok for _, _, ok, _ in v.checks), "checks_total": len(v.checks),
+        "residual_unused": residual, "residual_deletable": residual_deletable,
         "input_unchanged": True, "log": str(log_file), "outputs": report_hashes(reports),
     })
+    if residual:
+        log.warning("A Etapa 6 relatou %d objeto(s) classificados UNUSED no XML final "
+                    "(residual-unused-objects.csv do run %s); a revisão da Etapa 6 aplicada ao XML "
+                    "final confirma a exclusão de %d", residual, cleanup_run, residual_deletable)
     log.info("Resultado: %s", v.result)
     return EXIT_OK if v.result == APPROVED else EXIT_ERROR
 

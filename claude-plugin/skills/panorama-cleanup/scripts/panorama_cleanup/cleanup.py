@@ -168,3 +168,34 @@ def deletion_operations(candidates) -> list:
          "scope": c.scope, "object_type": c.object_type, "name": c.name, "new_name": ""}
         for c in sorted(candidates, key=lambda c: c.seq) if c.delete
     ]
+
+
+def residual_unused(final_tree, an_final, keep_types=()) -> list:
+    """Objetos do XML final classificados UNUSED, de tipo elegível à exclusão por não uso e
+    fora dos tipos mantidos pelo usuário.
+
+    Cada um passa pela mesma revisão da Etapa 6 (review_candidates) sobre o XML final: a coluna
+    etapa6 diz se essa revisão confirmaria a exclusão ou por que o manteria (ex.: nome em texto
+    de template, referência de objeto que fica). Não é previsão da próxima execução, que refaz
+    o plano. Informativo (não reprova): a análise de uso não
+    separa o contexto de cada Device Group, e por isso o plano nem sempre consegue excluir na
+    mesma execução um objeto que só fica sem uso depois da consolidação (plan.cascade_blocked)."""
+    from panorama_cleanup.planner import MOVABLE_TYPES, _never_touch
+    found = []
+    for seq, (rec, u) in enumerate(zip(an_final.inventory.records, an_final.usage)):
+        if (u.status == "UNUSED" and rec.recognized and rec.object_type in MOVABLE_TYPES
+                and rec.object_type != "tag" and not _never_touch(rec.object_type)
+                and rec.object_type not in keep_types):
+            found.append({"seq": seq, "operation": "DELETE_UNUSED", "xpath": rec.xpath,
+                          "scope": rec.scope, "object_type": rec.object_type, "name": rec.name,
+                          "value": rec.value})
+    reviewed = {c.xpath: c for c in review_candidates(
+        final_tree, an_final, found, {o["xpath"]: o["value"] for o in found}, keep_types)}
+    rows = []
+    for o in found:
+        c = reviewed[o["xpath"]]
+        rows.append({"scope": o["scope"], "object_type": o["object_type"], "name": o["name"],
+                     "value": o["value"],
+                     "etapa6": "excluiria" if c.delete else f"manteria: {c.reason}",
+                     "xpath": o["xpath"]})
+    return rows

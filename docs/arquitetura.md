@@ -289,3 +289,17 @@ A Etapa 5 prova que fases 0-3 sobre o original verdadeiro produzem exatamente o 
 - **Serialização:** o XML gravado preserva o BOM e os comentários e instruções de processamento fora do elemento raiz (antes eram descartados em silêncio). DOCTYPE continua recusado na leitura.
 - **Verificação de commit e push na Etapa 7:** nos `.tsv`, a ação tem de ser `set`, `edit` ou `delete`; nos `.cli`, nenhum comando pode começar por `commit` (inclui `commit-all`, o push do Panorama) ou `push`.
 
+
+## D31. Exclusão em cascata numa execução (0.3.15)
+
+Antes, um objeto que só ficava sem uso depois da consolidação (as referências que o alcançavam passavam, pelo próprio plano, para outro objeto de mesmo valor, ou saíam com objetos excluídos) continuava no XML final, e só uma segunda execução da cadeia o excluía. Nada avisava.
+
+**Plano** (`localization.plan_with_localization`): depois que o plano estabiliza, as fases 1-3 são simuladas sobre o XML e a análise de uso da Etapa 3 roda de novo sobre o resultado. O que ficou UNUSED e é elegível à exclusão por não uso entra no plano como `DELETE_UNUSED` (motivo "sem uso depois da consolidação") e o plano é refeito, até não aparecer nada novo. Essas exclusões passam pela mesma prova de transparência das demais. O resumo do plano registra `cascade_rounds`, `cascade_unused` e `cascade_blocked`.
+
+**Cópia sem uso consolidada:** a exclusão por não uso planejada que a reanálise depois das fases 1-3 vê alcançada pelo nome de um objeto que vai para Shared com o mesmo nome (MOVE) é consolidada nele quando idêntica (regra 3); sem isso, a Etapa 6 a manteria.
+
+**Cascata desfeita (`cascade_blocked`):** se o objeto, ficando no lugar para sair na fase 4, passa a ser visto como alcançado pela reanálise (a análise de uso não separa o contexto de cada DG, D22), a cascata é desfeita para ele e ele segue a decisão original. A cópia que ele gera em Shared pode ficar sem uso (issue #17 é um caso).
+
+**Etapa 6:** só aceita excluir um objeto que não era UNUSED no original se o plano o marcou como cascata e a reanálise do XML convertido o confirmou UNUSED. O `validate` (Etapa 8) aplica a mesma regra e aceita a consolidação cujo alvo saiu em cascata só se o alvo existia no original, foi planejado como exclusão em cascata, não era UNKNOWN e tinha o mesmo valor da cópia. Objeto UNKNOWN nunca é aceito como cascata (CLAUDE.md §7). O motivo de cascata não é confiado ao arquivo: `load_approved_plan` exige que as decisões do `plan.json` sejam idênticas às recalculadas sobre o backup, como já exigia das operações, porque o manifesto não é assinado; o mesmo vale para o `reference-updates.csv` do plano. O `validate` também refaz a revisão da Etapa 6 sobre o XML convertido e exige que as exclusões listadas pela Etapa 6 sejam exatamente as que ela confirma.
+
+**Resíduo:** a Etapa 6 grava `residual-unused-objects.csv` e `residual_unused` no manifesto, com os objetos classificados UNUSED no XML final. A coluna `etapa6` aplica a eles a mesma revisão da Etapa 6 (texto fora das áreas analisadas, referência de objeto que fica) e diz se ela confirmaria a exclusão; `residual_deletable` conta esses. Não é previsão exata de uma nova execução, que refaz o plano. É informativo e não reprova.

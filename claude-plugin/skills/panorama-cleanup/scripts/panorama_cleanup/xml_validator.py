@@ -184,8 +184,14 @@ def validate_transformation(original, transformed, result, operations, phases=(1
 
 
 
-def validate_end_to_end(original, final, rule_renames: dict, deleted_xpaths: list) -> list:
-    """Original x final: políticas, valor efetivo e status dos objetos excluídos."""
+def validate_end_to_end(original, final, rule_renames: dict, deleted_xpaths: list,
+                        cascade_ok=frozenset()) -> list:
+    """Original x final: políticas, valor efetivo e status dos objetos excluídos.
+
+    cascade_ok: xpaths que o plano aprovado exclui como sem uso em cascata (CASCADE_REASON)
+    e que a reanálise do XML convertido (Etapa 6) confirmou UNUSED. São os únicos excluídos
+    aceitos fora de UNUSED no original: o uso que tinham passou, pelo próprio plano, para
+    objetos de mesmo valor (as verificações de valor efetivo acima confirmam)."""
     checks = []
     add = lambda name, ok, detail: checks.append(Check(name, bool(ok), detail))  # noqa: E731
 
@@ -207,7 +213,12 @@ def validate_end_to_end(original, final, rule_renames: dict, deleted_xpaths: lis
         not group_diffs, detail)
 
     status = {r.xpath: an_before.usage[i].status for i, r in enumerate(an_before.inventory.records)}
-    not_unused = [x for x in deleted_xpaths if status.get(x) != "UNUSED"]
+    # Cascata só abona objeto que existia no original e não era UNKNOWN (CLAUDE.md §7).
+    def _cascade(x):
+        return x in cascade_ok and status.get(x) not in (None, "UNKNOWN")
+    cascade = [x for x in deleted_xpaths if status.get(x) != "UNUSED" and _cascade(x)]
+    not_unused = [x for x in deleted_xpaths if status.get(x) != "UNUSED" and not _cascade(x)]
     add("ponta a ponta: nenhum objeto USED ou UNKNOWN excluído", not not_unused,
-        f"{len(deleted_xpaths)} excluídos; fora de UNUSED no original: {not_unused[:5]}")
+        f"{len(deleted_xpaths)} excluídos; sem uso em cascata (planejado e confirmado UNUSED "
+        f"no XML convertido): {len(cascade)}; fora de UNUSED no original: {not_unused[:5]}")
     return checks

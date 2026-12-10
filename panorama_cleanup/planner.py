@@ -81,6 +81,8 @@ TAG_FIELDS = frozenset({"tag", "group-tag"})
 # uma tag de DG e iriam para Shared são mantidos pela verificação de dependências (a cópia
 # em Shared não resolveria a tag).
 TAG_KEPT = "decisão padrão: nenhuma tag é criada, movida ou excluída"
+CASCADE_REASON = ("sem uso depois da consolidação: as referências que o alcançavam passam a "
+                  "apontar para outro objeto de mesmo valor ou saem com objetos excluídos")
 
 RISK = {
     KEEP: "nenhum", KEEP_LOCAL: "nenhum", PENDING: "nenhum",
@@ -123,6 +125,11 @@ class Plan:
     # Fase 0 (localization.py): cópias locais de grupos de Shared, uma por (grupo, DG).
     # [{"key": chave da cópia, "object_type", "name", "dg", "source_xpath"}]
     localizations: list = field(default_factory=list)
+    # Rodadas de exclusão em cascata até convergir (localization.plan_with_localization).
+    cascade_rounds: int = 1
+    # Identidades (escopo, tipo, nome) sem uso depois das fases 1-3 que não puderam sair na
+    # cascata (a reanálise as veria alcançadas se ficassem no lugar); seguem o plano normal.
+    cascade_blocked: list = field(default_factory=list)
 
 
 def check_dynamic_filters(inv) -> None:
@@ -154,11 +161,22 @@ def check_dynamic_filters(inv) -> None:
             + "; ".join(problems))
 
 
-def build_plan(an, max_iterations: int = 50, forced_rename: frozenset = frozenset()) -> Plan:
+def build_plan(an, max_iterations: int = 50, forced_rename: frozenset = frozenset(),
+               cascade_unused: frozenset = frozenset(),
+               cascade_used: frozenset = frozenset()) -> Plan:
     """forced_rename: cópias locais da fase 0; vão para Shared sempre com nome novo
-    (nunca consolidadas no grupo de Shared de origem, cujo valor no DG elas assumem)."""
+    (nunca consolidadas no grupo de Shared de origem, cujo valor no DG elas assumem).
+
+    cascade_unused: identidades (escopo, tipo, nome) que ficam sem uso depois das fases
+    1-3 do próprio plano (localization.plan_with_localization recalcula o uso sobre o XML
+    simulado). Entram como DELETE_UNUSED e passam pela mesma prova de transparência; o
+    que a simulação não aprovar é rebaixado como qualquer outra decisão.
+
+    cascade_used: identidades com exclusão por não uso planejada que a reanálise depois
+    das fases 1-3 vê como alcançadas; consolidadas no objeto de mesmo nome que vai para
+    Shared, quando idênticas."""
     check_dynamic_filters(an.inventory)
-    plan = _Planner(an, forced_rename).run(max_iterations)
+    plan = _Planner(an, forced_rename, cascade_unused, cascade_used).run(max_iterations)
     check_tag_invariant(an.inventory, plan)
     plan.descriptions = inherited_descriptions(an.inventory, plan.decisions)
     return plan
@@ -213,9 +231,12 @@ def check_tag_invariant(inv, plan) -> None:
 
 
 class _Planner:
-    def __init__(self, an, forced_rename=frozenset()):
+    def __init__(self, an, forced_rename=frozenset(), cascade_unused=frozenset(),
+                 cascade_used=frozenset()):
         self.an, self.inv = an, an.inventory
         self.forced_rename = frozenset(forced_rename)
+        self.cascade_unused = frozenset(cascade_unused)
+        self.cascade_used = frozenset(cascade_used)
         self.objects = objects_from_inventory(self.inv, "name+color")
         self.before = State(self.objects, self.inv.device_groups)
         self.rule_refs = rule_refs_from_graph(an.graph)
@@ -307,6 +328,35 @@ class _Planner:
             if len(shared) == 1 and decisions[shared[0]].action == KEEP and self._same(i, shared[0]):
                 decisions[i] = Decision(i, CONSOLIDATE, SHARED, rec.name, shared[0],
                                         "sem uso; idêntico ao objeto de Shared de mesmo nome")
+                continue
+            # Mesmo caso quando o objeto de Shared de mesmo nome é criado pelo plano (MOVE de
+            # outro DG), só para a cópia que a reanálise depois das fases 1-3 vê como alcançada
+            # (cascade_used): a Etapa 6 a manteria na fase 4 e só uma segunda execução a
+            # consolidaria. As demais continuam na exclusão por não uso (fase 4).
+            moved = [k for k in groups[(NAME_FAMILY.get(rec.object_type, rec.object_type), rec.name)]
+                     if decisions.get(k) and decisions[k].action == MOVE]
+            if (not shared and len(moved) == 1 and (rec.scope, rec.object_type, rec.name)
+                    in self.cascade_used and self._same(i, moved[0])):
+                decisions[i] = Decision(i, CONSOLIDATE, SHARED, rec.name, moved[0],
+                                        "sem uso; idêntico ao objeto de mesmo nome que vai para "
+                                        "Shared")
+
+        # Sem uso em cascata: o objeto só era alcançado por referências que o próprio plano
+        # troca de destino (renomeação, consolidação, cópia da fase 0) ou por objetos que o
+        # plano exclui. Só para os tipos e decisões elegíveis à exclusão por não uso. Um
+        # objeto que recebe cópias consolidadas também pode sair: ficar sem uso depois das
+        # fases 1-3 prova que nenhuma referência resolve para ele, nem as que iam para as
+        # cópias (que saem na fase 3, como planejado); ele sai na fase 4. A simulação da
+        # fase 4 confere.
+        for i, rec in enumerate(inv.records):
+            d = decisions[i]
+            if ((rec.scope, rec.object_type, rec.name) not in self.cascade_unused
+                    or d.action not in (KEEP, KEEP_LOCAL, MOVE, RENAME_MOVE)
+                    or not rec.recognized or rec.object_type not in MOVABLE_TYPES
+                    or rec.object_type == "tag" or _never_touch(rec.object_type)
+                    or usage[i].status == "UNKNOWN"):
+                continue
+            decisions[i] = Decision(i, DELETE_UNUSED, "", "", -1, CASCADE_REASON)
         return decisions
 
     def _same(self, copy: int, keeper: int) -> bool:

@@ -82,6 +82,7 @@ def test_apply_never_writes_into_input(setup):
 CLEANUP_REPORTS = {
     "unused-review.csv", "deleted-objects.csv", "kept-unused-objects.csv", "applied-changes.csv",
     "policy-comparison.csv", "integrity-checks.csv", "cleanup.html", "manifest.json",
+    "residual-unused-objects.csv",
 }
 
 
@@ -100,6 +101,7 @@ def test_cleanup_generates_final_xml(setup):
     assert {p.name for p in out.iterdir()} == CLEANUP_REPORTS
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert m["status"] == "ok" and m["deleted"] == 15 and m["kept"] == 0
+    assert m["residual_unused"] == 0
     assert m["checks_passed"] == m["checks_total"]
     assert sha256_file(converted["path"]) == converted["sha256"]
     final = parse_backup(m["output_xml"]["path"])
